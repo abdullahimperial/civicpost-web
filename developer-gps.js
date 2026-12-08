@@ -89,7 +89,9 @@
         flowMove('postal', {stage:0});
         if (action === 'use') {
           state.postal = selectedResult.postal;
-          startLookup(selectedResult);
+          // A selected nearby code remains usable even when its district preview failed.
+          // Without a verified bundled preview, normal lookup must fetch its own data.
+          startLookup(selectedResult.data ? selectedResult : undefined);
         } else {
           document.getElementById('postal').focus();
         }
@@ -107,7 +109,7 @@
     if (!indexTask) indexTask = (async () => {
       // A returning tab may still have the pre-GPS web loader and manifest.
       // The build pins this script to its own verified, same-origin index.
-      const index = {"path": "data/b952da3381b2491f02ae/gps-postal.bin", "bytes": 4857286, "integrity": "sha256-AJoZ5+XpvmswbObNaSfv6ghEA9zMfMeFaDxCWLNKqN8="};
+      const index = {"path": "data/71c4f2261c0bf2117c98/gps-postal.bin", "bytes": 4857286, "integrity": "sha256-AJoZ5+XpvmswbObNaSfv6ghEA9zMfMeFaDxCWLNKqN8="};
       const response = await fetch(new URL(index.path, document.baseURI), {
         integrity:index.integrity, credentials:'omit', referrerPolicy:'no-referrer',
         signal:AbortSignal.timeout(20000)
@@ -194,7 +196,13 @@
         '<p class="small">Postal codes may cross boundaries. Choose your school board separately. Continuing checks the selected postal code with Open North and lets you confirm the districts.</p>';
       selectedResult = hit;
     } catch (error) {
-      if (request === districtRequest) output.textContent = 'District preview unavailable. ' + error.message + ' Try again or use the normal postal lookup.';
+      if (request === districtRequest) {
+        // A preview is optional: preserve the chosen code, but do not invent districts.
+        selectedResult = {postal:code};
+        output.innerHTML = '<p role="status">District preview unavailable. ' + esc(error.message) +
+          ' Continue to the normal postal lookup and confirm its candidates.</p>' +
+          '<button type="button" class="button" data-gps="use">Use this postal code in CivicPost</button>';
+      }
     }
   }
   window.CivicDeveloper = {open:() => enabled() ? showMode() : updateUrl(true)};

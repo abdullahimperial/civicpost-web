@@ -125,7 +125,7 @@ async function previewImported(input,generation=++importGeneration){
 function loadSharedDraft(){
  if(!pendingImport)return;const p=SH.validate(pendingImport);rememberLocation=false;cancelLocationSuggestion();clearLookup();state=Object.assign(initial(),p.location,{issue:p.issue,subject:p.subject,body:p.body,locationConfirmed:true});state.levels=[...new Set(p.recipients.map(c=>c.level))];
  for(let i=0;i<p.recipients.length;i++){const c=p.recipients[i],id='shared-'+i;state.custom.push({...c,id,province:state.province,city:state.city,kind:'shared',checked:'',note:'Imported from a shared draft. Verify the recipient on an official source before sending.'});state.selected.push(id);state.recipientModes[id]=c.mode;}
- state.draftContext=[state.province,state.city,state.ward,state.issue].join('|');pendingImport=null;$('#dialog').close();editor='edit';step=3;render();toast('Draft loaded. Review the recipients and message before sending.');
+ state.draftContext=[state.province,state.city,state.municipality||'',state.ward,state.issue].join('|');pendingImport=null;$('#dialog').close();editor='edit';step=3;render();toast('Draft loaded. Review the recipients and message before sending.');
 }
 async function importDraftFile(file){
  if(!file)return;const generation=++importGeneration;const status=$('#import-status');if(status)status.textContent='Reading on your device…';

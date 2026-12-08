@@ -9,7 +9,8 @@
   // this property's traffic. An unavailable beacon never blocks drafting.
   if(site.protocol!=='https:'||location.origin!==site.origin||!location.pathname.startsWith(site.pathname))return;
   const page=location.pathname.slice(site.pathname.length);
-  if(!['','index.html','privacy.html','terms.html','safety.html','sources.html'].includes(page))return;
+  if(!['','index.html','privacy.html','terms.html','safety.html','sources.html',
+    'ab-fscd.html','ab-halal-home-finance.html','ab-er.html','ab-grizzly-bears.html'].includes(page))return;
   if(document.querySelector('script[data-cf-beacon]'))return;
   const beacon=document.createElement('script');
   beacon.type='module';

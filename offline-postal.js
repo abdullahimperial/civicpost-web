@@ -7,12 +7,15 @@ const M=typeof module!=='undefined'?require('./offline-metadata.js'):root.CivicO
 // Reviewed upstream coordinate errors, not a blanket locality-name mismatch rule.
 // Evidence: data/coverage-routing-2026-11-16/postal-source-evidence.json (CP-001).
 // Remove a hold only after corrected source points/districts are independently checked.
-const coordinateHolds={K7P0P6:'Kingston',L1V0E9:'Pickering',L2V0J7:'Thorold'};
+// Reviewed contradictions: postal locality and mapped city disagree; do not infer replacement districts.
+// Evidence: qa/health-check-2026-12-06/data/DATA_CAMPAIGN_AUDIT.md.
+const coordinateHolds={K7P0P6:'Kingston',L1V0E9:'Pickering',L2V0J7:'Thorold',
+ L3J0G6:'Beamsville',G3S1J1:'Shannon',G3S1J2:'Shannon',G3S1J3:'Shannon'};
 function applyCoordinateHold(result){
  const postal=P.normalize(result.postal||result.data?.code||''),locality=coordinateHolds[postal];
  if(!locality)return result;
  return {...result,recordSources:[],data:{...result.data,city:locality,representatives_centroid:[],representatives_concordance:[]},
-  offline:{...result.offline,coordinateReview:{locality,mappedMunicipality:'Toronto',reviewed:'2026-11-16'},availableLevels:[]}};
+  offline:{...result.offline,coordinateReview:{locality,mappedMunicipality:postal.startsWith('G3S')?'Montréal':'Toronto',reviewed:postal.startsWith('G3S')||postal==='L3J0G6'?'2026-12-07':'2026-11-16'},availableLevels:[]}};
 }
 const abort=()=>{const e=new Error('Lookup cancelled.');e.code='cancelled';return e;};
 const bundleWaiters=new Map();
