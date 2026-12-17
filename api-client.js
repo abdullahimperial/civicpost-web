@@ -5,7 +5,14 @@ const results=new Map(),pending=new Map();
 let apiRelease='';
 function location(s){
   const q={};for(const key of fields)q[key]=String(s[key]||'');
-  q.levels=[...(s.levels||[])];q.opposition=!!s.opposition;
+  q.levels=[...(s.levels||[])];
+  // Ward can also identify a school trustee. Keep unrelated geography local.
+  if(!q.levels.includes('school'))delete q.schoolBoard;
+  if(!q.levels.includes('school')&&!q.levels.includes('municipal'))delete q.ward;
+  if(!q.levels.includes('provincial'))delete q.provRiding;
+  if(!q.levels.includes('federal'))delete q.fedRiding;
+  if(q.issue!=='waste'||!['water','garbage','recycling'].includes(q.serviceDetail))delete q.serviceDetail;
+  if(s.opposition&&q.levels.some(level=>['provincial','federal'].includes(level)))q.opposition=true;
   q.directoryAdded=[...(s.directoryAdded||[])];return q;
 }
 function key(s){return JSON.stringify(location(s));}

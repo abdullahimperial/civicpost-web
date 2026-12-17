@@ -2,3 +2,5 @@
 .tap-flow dialog[open]:has(.legal-copy){display:flex;flex-direction:column;overflow:hidden}
 .tap-flow dialog:has(.legal-copy) #dialog-content{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:4px}
 .tap-flow dialog:has(.legal-copy) #dialog-close{position:static;flex:none;align-self:flex-start;box-shadow:none;margin-top:12px}
+
+.privacy-map{width:100%;border-collapse:collapse;font-size:.94em;overflow-wrap:anywhere}.privacy-map caption{text-align:left;font-weight:700;padding:.6em 0}.privacy-map th,.privacy-map td{border-bottom:1px solid #b5cec5;text-align:left;vertical-align:top;padding:.55em .35em}.privacy-map th{width:32%}
