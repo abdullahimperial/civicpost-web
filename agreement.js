@@ -1,5 +1,29 @@
 'use strict';
 (() => {
+  // Existing installations only. Leave initial registration behind consent.
+  const workers = navigator.serviceWorker;
+  if (workers?.controller) {
+    let untouched = true;
+    for (const type of ['pointerdown','keydown','input','click','scroll','paste']) {
+      window.addEventListener(type, () => { untouched = false; }, {capture:true,once:true});
+    }
+    workers.addEventListener('controllerchange', () => {
+      // Never replace an active session, shared link, campaign or editor.
+      if (workers.controller && untouched && !location.search && !location.hash &&
+          /\/(index\.html)?$/.test(location.pathname) &&
+          document.querySelector('.cp-landing [data-flow="cp-issues"]') &&
+          !document.querySelector('dialog[open]')) location.reload();
+    }, {once:true});
+    let last = 0;
+    const check = () => {
+      if (document.hidden || !navigator.onLine || Date.now()-last < 60000) return;
+      last = Date.now();
+      workers.getRegistration().then(reg => reg?.update()).catch(() => {});
+    };
+    window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', check);
+    setInterval(check, 15*60*1000);
+  }
   const entry = document.getElementById('opening-agreement');
   const version = document.documentElement.dataset.webAgreement;
   // The existing privacy menu clears this key. Old informational notices have a different value.

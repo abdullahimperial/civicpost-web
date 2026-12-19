@@ -6,7 +6,7 @@ Development, source data, tests and release instructions belong in the private
 [civicpost repository](https://github.com/abdullahimperial/civicpost).
 Make changes there; do not hand-edit this generated website.
 
-Release: `dfd8847925545784775e`. Source commit: `319d3f41410c4ee669a2908af4c44454f2d7456f`.
+Release: `297b0f69cf9647453009`. Source commit: `ea9785a2cca62821fd86ea4808082e7ee306b034`.
 See [release.json](release.json) for data dates and initial download measurements.
 These are dated public records, not a guarantee that an officeholder is current.
 
