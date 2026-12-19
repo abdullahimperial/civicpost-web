@@ -109,7 +109,7 @@
     if (!indexTask) indexTask = (async () => {
       // A returning tab may still have the pre-GPS web loader and manifest.
       // The build pins this script to its own verified, same-origin index.
-      const index = {"path": "data/297b0f69cf9647453009/gps-postal.bin", "bytes": 4857286, "integrity": "sha256-AJoZ5+XpvmswbObNaSfv6ghEA9zMfMeFaDxCWLNKqN8="};
+      const index = {"path": "data/712ba98e00f3a00302c8/gps-postal.bin", "bytes": 4857286, "integrity": "sha256-AJoZ5+XpvmswbObNaSfv6ghEA9zMfMeFaDxCWLNKqN8="};
       const response = await fetch(new URL(index.path, document.baseURI), {
         integrity:index.integrity, credentials:'omit', referrerPolicy:'no-referrer',
         signal:AbortSignal.timeout(20000)
@@ -215,7 +215,12 @@
     panel.scrollIntoView({block:'start'});
     run('locate');
   }
-  window.CivicDeveloper = {locate,open:() => enabled() ? showMode() : updateUrl(true)};
+  async function nearby(){
+    const fix=await deviceFix();
+    if(!Number.isFinite(fix.accuracy)||fix.accuracy>radius)return [];
+    return nearest(await loadIndex(),fix.latitude,fix.longitude).slice(0,5).map(x=>x.code);
+  }
+  window.CivicDeveloper = {locate,nearby,open:() => enabled() ? showMode() : updateUrl(true)};
   window.addEventListener('popstate',showMode);
   showMode();
 })();
