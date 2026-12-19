@@ -39,3 +39,19 @@ html:has(.tap-flow){height:100%;overflow:hidden}
 .help-player.portrait {width: min(100%, max(200px, 34vh)); aspect-ratio: 9 / 16}
 
 .campaign-message { white-space: pre-line; line-height: 1.5; }
+
+/* Keep the existing keyboard-aware viewport and scroll only the choice area. */
+.tap-flow.cp-simple .steps,.tap-flow.cp-landing #flow-summary,.cp-simple .flow-heading .section-kicker{display:none}
+.tap-flow .brand small{color:#ad2036}
+.cp-scene svg{display:block;width:100%;height:clamp(55px,12vh,112px)}
+.cp-simple .cp-list{margin:0 auto;max-width:650px}
+.cp-simple .cp-quick{background:#fceced;color:#912033;border-color:#e7c4c9}
+.cp-list .cp-contact{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;padding:12px;margin:0}
+.cp-contact span{min-width:0;overflow-wrap:anywhere}
+.cp-contact small{display:block;margin-top:4px}
+.cp-contact input{flex:none;width:22px;height:22px;accent-color:#165746}
+.cp-more summary{cursor:pointer;padding:13px;border-radius:12px;background:#e4f2ea;font-weight:700}
+.cp-more .choice-tile,.cp-more .cp-contact{margin-top:8px}
+#cp-query{display:block;width:100%;max-width:650px;margin:0 auto 12px}
+.tap-flow .header-actions #view-switch{white-space:nowrap}
+@media(max-width:520px){.tap-flow .header{padding:4px 8px;gap:4px}.tap-flow .header-actions{gap:4px}.tap-flow .header-actions .quiet{padding:6px}.tap-flow .header #import-open{display:none}.tap-flow .brand{font-size:17px;gap:4px}.tap-flow .brand img{width:24px;height:24px}}

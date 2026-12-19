@@ -16,7 +16,7 @@ function flowMove(view,{stage=step,remember=true}={}){
  if(flow.history.length>80)flow.history.shift();
  step=stage;flow.view=view;flow.page=0;flow.search='';render();$('#panel').focus({preventScroll:true});
 }
-function flowBack(){const p=flow.history.pop();if(p){step=p.stage;Object.assign(flow,p);render();$('#panel').focus({preventScroll:true});}else if(step)go(step-1);else flowMove('start',{remember:false});}
+function flowBack(){if(simple.active&&simple.manual&&step===2&&flow.view==='recipients'){simple.manual=false;render();return;}const p=flow.history.pop();if(p){step=p.stage;Object.assign(flow,p);render();$('#panel').focus({preventScroll:true});}else if(step)go(step-1);else flowMove('start',{remember:false});}
 go=function(n){
  if(n>0&&!locationValid()){toast(state.locationConfirmed===false?'Confirm the suggested city first.':'Choose your province or territory and community first.');return;}
  if(n>0&&step===0&&flowMunicipalityPending()&&flow.municipalitySkipped!==flowMunicipalityKey()){flowMove('municipality');return;}
@@ -34,7 +34,7 @@ function flowPages(items,make,size=4){
 }
 function flowLocationReview(){
  const municipality=E.municipalityFor(state),municipalLabel=municipality.name&&E.norm(municipality.name)!==E.norm(state.city)?`<small>Municipal services: ${esc(municipality.name)}</small>`:flowMunicipalityPending()?'<small>Municipal authority needs confirmation</small>':'';
- return flowShell('Your community.', 'Confirm the place your message is about.',`<div class="location-card">${icon('pin')}<div><strong>${esc(state.city)}</strong><span>${esc(D.provinces.find(p=>p.code===state.province)?.name||state.province)}</span>${municipalLabel}${state.postal?`<small>${esc(state.postal)}</small>`:''}</div>${flowBtn('Change','start','text-button')}</div>${municipality.choices.length?flowBtn('Review municipal authority','municipality','text-button'):''}<div class="choice-grid compact">${tile('Districts & school board','Review or add optional details','location-details','building')}${tile(rememberLocation?'Location remembered':'Remember this location','Only on this device','remember','lock',`aria-pressed="${rememberLocation}"`)}</div><p class="flow-hint">${state.ward||state.provRiding||state.fedRiding||state.schoolBoard?'District or board choices saved. Review them above.':'Ward, riding and school board are optional. Add them for more precise matches.'}</p>`,{next:'Choose issue →',action:'next-stage'});
+ return flowShell('Your community.', 'Confirm the place your message is about.',`<div class="location-card">${icon('pin')}<div><strong>${esc(state.city)}</strong><span>${esc(D.provinces.find(p=>p.code===state.province)?.name||state.province)}</span>${municipalLabel}${state.postal?`<small>${esc(state.postal)}</small>`:''}</div>${flowBtn('Change','start','text-button')}</div>${municipality.choices.length?flowBtn('Review municipal authority','municipality','text-button'):''}<div class="choice-grid compact">${tile('Districts & school board','Review or add optional details','location-details','building')}${tile(rememberLocation?'Location remembered':'Remember this location','Only on this device','remember','lock',`aria-pressed="${rememberLocation}"`)}</div><p class="flow-hint">${state.ward||state.provRiding||state.fedRiding||state.schoolBoard?'District or board choices saved. Review them above.':'Ward, riding and school board are optional. Add them for more precise matches.'}</p>`,{next:simple.active&&simple.pending?'Find recipients →':'Choose issue →',action:'next-stage'});
 }
 function flowMunicipalityKey(){return state.province+'|'+E.norm(state.city);}
 function flowMunicipalityPending(){return ['ambiguous','confirmation-needed'].includes(E.municipalityFor(state).status);}
@@ -46,8 +46,11 @@ function flowDistricts(){return ['municipal','provincial','federal'].filter(l=>l
 function flowLookupDetails(){modal(`<h2>Postal lookup details</h2><p class="small" role="status">${esc(lookupError||lookupStatus)}</p>${lookup?lookupChoices():''}${lookupRecovery()}${button('Offline coverage','offline-coverage','secondary small')}`);}
 function flowManualField(key,label,help,list){return flowShell(label,'Optional — leave it unresolved if you are unsure.',`${field(key,label,'Type or choose the exact name')}<datalist id="flow-field-options">${list.map(x=>`<option value="${esc(x)}">`).join('')}</datalist><p class="flow-hint">${help}</p>`,{next:'Keep this choice →',action:'field-done',skip:state[key]?'Clear choice':'Skip for now',skipAction:'field-skip'});}
 locationPanel=function(){
+ if(flow.view.startsWith('simple-'))return simpleScreen(flow.view);
  const v=flow.view,p=D.provinces.find(p=>p.code===state.province),city=E.cityFor(state);
  if(v==='municipality')return flowMunicipality();
+ if(v==='start'&&simple.active&&simple.pending)return flowShell('Where is your community?',esc(simple.pending.title),
+ `<div class="choice-stack">${window.CivicDeveloper?tile('Use my location','Check a nearby postal code with GPS','cp-gps','pin'):'<a class="choice-tile" href="https://civicpost.ca/?developer=1">'+icon('pin')+'<span><b>Find my postal code with GPS ↗</b><small>Use your browser, then enter the code here.</small></span></a>'}${tile('Use a postal code','Confirm your community and districts','postal','pin')}${tile('Choose manually','Select a province and enter any community','province','city')}${locationValid()?tile('Use '+esc(state.city),'Review your location','location-review','check'):''}</div><p class="flow-hint">Live matching shares location and issue filters with Cloudflare. <button class="text-button" data-flow="location-privacy">Location privacy</button></p>`);
  if(v==='start')return flowShell('Where is your community?','Your voice. Your email. Your privacy.',`<div class="choice-stack">${tile('Use a postal code','Find possible districts from the downloaded database','postal','pin')}${tile('Choose manually','Select a province and enter any community','province','city')}${tile('Suggest my city','Approximate internet location · no GPS','suggest','globe')}${locationValid()?tile('Use '+esc(state.city),'Continue with your current location','location-review','check'):''}</div><p class="flow-hint">No account. No AI drafting. You send from your inbox. Live office matching shares location and issue details with Cloudflare. <button class="text-button" data-legal="privacy">Privacy policy</button></p>`,{back:false});
  if(v==='province')return flowShell('Province or territory?','Choose where your community is.',flowPages(D.provinces,p=>tile(esc(p.name),'','pick-province','pin',`data-value="${p.code}"`)));
  if(v==='city')return flowShell('Which community?','Any Canadian city, town or community can be entered.',`${field('city','City, town or community','e.g. Edmonton')}<datalist id="cities">${E.municipalityNames(state.province).map(n=>`<option value="${esc(n)}">`).join('')}</datalist><p class="flow-hint">${esc(p?.name||'Choose a province first.')} ${flowBtn('Change province','province','text-button')}</p>`,{next:'Use this community →',action:'city-done'});
@@ -121,6 +124,7 @@ contactsPanel=function(){
  if(flow.view==='municipality')return flowMunicipality();
  if(state.levels.includes('municipal')&&flowMunicipalityPending()&&flow.municipalitySkipped!==flowMunicipalityKey())return flowMunicipality();
  const count=E.selectedContacts(state).length,coverage=E.coverageFor(state),groups=flowContactGroups();
+ if(simple.active&&simple.pending&&flow.view==='recipients'&&flow.group==='main')return simpleContacts(groups);
  if(flow.view==='recipients-done')return flowShell(count?'Your recipients are ready.':'You can still write a message.',count?`${count} email recipient${count===1?'':'s'} selected. Review before opening your email app.`:'No email recipient is selected. Copy your draft for an official service form, or add a contact.',`<div class="choice-stack">${count?tile('Review selected recipients','Check addresses and To / Cc','selected','mail'):''}${tile('Browse more offices','Suggested offices and service channels','recipients','building')}${tile('Directory & more options','Opposition, school board or a verified contact','recipient-options','people')}</div>`,{next:'Write message →',action:'next-stage'});
  if(state.issue==='banking'&&flow.view==='recipients'&&flow.group==='main')return bankingRecipients(count);
  const available=['main','serviceRoutes','additional','finders'];if(!groups[flow.group]?.length&&flow.group!=='selected')flow.group=available.find(k=>groups[k].length)||'main';
@@ -151,11 +155,11 @@ renderSidebar=function(){
 };
 const baseRender=render;
 render=function(){
- if(flow.stateRef!==state){flow.stateRef=state;flow.history=[];flow.view=step===3?'edit':'start';flow.previousEditor=editor;}
+ if(flow.stateRef!==state){simple.pending=null;simple.manual=false;flow.stateRef=state;flow.history=[];flow.view=step===3?'edit':'start';flow.previousEditor=editor;}
  if(step===3&&editor==='edit'&&flow.previousEditor!=='edit')flow.view='edit';flow.previousEditor=editor;
  if(flow.lookupStarted&&lookup&&flow.view==='postal'){flow.lookupStarted=false;flow.history.push({view:'postal',stage:0,page:0,group:flow.group,district:0});flow.view='city-confirm';flow.district=0;}
  if(flow.view==='suggest'&&!locationPending&&state.locationConfirmed===false&&state.city)flow.view='city-confirm';
- baseRender();$('#panel').dataset.view=flow.view;$('#panel').dataset.stage=String(step);
+ simpleFrame();baseRender();$('#panel').dataset.view=flow.view;$('#panel').dataset.stage=String(step);
  if(['city','postal'].includes(flow.view)){const el=$('#'+flow.view);if(el){el.autocomplete=flow.view==='city'?'address-level2':'postal-code';if(flow.view==='city')el.setAttribute('list','cities');else{el.maxLength=8;el.autocapitalize='characters';}}}
  if(['ward','provRiding','fedRiding'].includes(flow.view))$('#'+flow.view)?.setAttribute('list','flow-field-options');
  if(flow.view==='postal'||flow.view==='suggest')$('#panel [data-flow$="-run"]')?.toggleAttribute('disabled',flow.view==='postal'?lookupPending:locationPending);
@@ -224,12 +228,14 @@ $('#dialog').addEventListener('close', () => {
 function flowMenu(){modal(`<h2>CivicPost</h2><div class="choice-stack">${tile('Review current choices','Location, issue and recipients','summary','check')}${tile('Campaigns','Alberta email campaigns','campaigns','mail')}${tile('Import QR / draft','Preview before loading','import','mail')}${tile('Saved drafts',saved.length+' on this device','saved','message')}${tile('Contact directory',R.stats.uniqueEmails.toLocaleString()+' distinct emails','directory','building')}${window.CivicDeveloper?tile('Developer options','Full CivicPost with GPS testing','developer-options','pin'):'<a class="choice-tile" href="https://civicpost.ca/?developer=1">'+icon('pin')+'<span><b>Developer options</b><small>Open the full GPS test page in your browser</small></span><span aria-hidden="true">›</span></a>'}${tile('Help','Watch CivicPost video guides','help','book')}${tile('Coverage & sources','Data, source dates and limitations','coverage','globe')}${tile('Privacy, terms & safety','Policies, data controls and advertising','about','lock')}</div><p class="small">Version 1.10.0 · Independent. Nonpartisan.</p>`);}
 document.addEventListener('click',e=>{
  const t=e.target.closest('button,a');if(!t)return;
- if(t.dataset.issue){flow.history.push({view:'issues',stage:1,page:flow.page,group:flow.group});flow.page=0;flow.view=t.dataset.issue==='waste'?'service':'levels';}
+ if(t.dataset.issue){simple.pending=null;flow.history.push({view:'issues',stage:1,page:flow.page,group:flow.group});flow.page=0;flow.view=t.dataset.issue==='waste'?'service':'levels';}
  if(t.dataset.editor){flow.view=t.dataset.editor==='guide'?'prompt-0':'edit';}
  if(!t.dataset.flow)return;
  if(lookupPending&&lookupResult)lookupInteracted=true;
  e.preventDefault();e.stopImmediatePropagation();const a=t.dataset.flow,val=t.dataset.value;
  const close=()=>{if($('#dialog').open)$('#dialog').close();};
+ if(a.startsWith('cp-')){simpleAction(a.slice(3),val);return;}
+ if(a==='next-stage'&&step===0&&simple.active&&simple.pending){simpleContinue();return;}
  if(a==='campaigns'){showCampaignList();return;}
  if(a==='campaign-detail'){showCampaign(val);return;}
  if(a==='developer-options'){
@@ -292,7 +298,7 @@ document.addEventListener('click',e=>{
  if(a==='draft-tools'){flowDraftTools();return;}
  if(a==='service-links'){const routes=E.recipientGroups(state).serviceRoutes;modal(`<h2>Official service channels</h2><p>Copy your message for a form where offered. Opening a page does not submit it.</p>${routes.map(contactCard).join('')}`);return;}
  if(a==='summary'){modal(`<h2>Your choices so far</h2><div class="choice-stack">${tile('Location',esc([state.city,state.province,state.ward,state.provRiding,state.fedRiding,state.schoolBoard].filter(Boolean).join(' · ')),'change-location','pin')}${tile('Issue',esc(D.issues.find(i=>i.id===state.issue)?.name||'Not chosen'),'change-issue','message')}${tile('Recipients',E.selectedContacts(state).length+' selected','change-recipients','mail')}</div>`);return;}
- if(a==='change-location'){go(0);return;}if(a==='change-issue'){go(1);return;}
+ if(a==='change-location'){go(0);return;}if(a==='change-issue'){if(simple.active){close();flowMove('simple-issues',{stage:0});}else go(1);return;}
  if(a==='menu'){flowMenu();return;}if(a==='import'){showImportDraft();return;}if(a==='saved'){showSaved();return;}if(a==='directory'){openDirectory('browse');return;}if(a==='coverage'){coverage();return;}if(a==='about'){about();return;}
  if(['start','province','city','postal','suggest','location-review','location-details','ward','provRiding','fedRiding','board','board-manual','recipients','recipients-done','review','send-options','edit'].includes(a)){
   if(a==='board')flow.returnView=step===2?'recipients':'location-details';
@@ -306,4 +312,326 @@ document.addEventListener('input',e=>{if(e.target.dataset.flowSearch==='board'){
 document.addEventListener('change',e=>{if(e.target.dataset.contact||e.target.dataset.mode)render();});
 function fitFlowViewport(){const v=window.visualViewport,h=v?.height||window.innerHeight;document.documentElement.style.setProperty('--flow-height',window.top===window.self?h+'px':'100dvh');document.body.classList.toggle('compact-keyboard',h<500);}
 window.visualViewport?.addEventListener('resize',fitFlowViewport);window.addEventListener('resize',fitFlowViewport);fitFlowViewport();
+// Simple view reuses the existing location, lookup, editor and review state.
+// Only the established routing IDs go to the office service.
+const simple={active:true,pending:null,manual:false,query:'',topic:0};
+const simpleTopics=[
+ [
+  "Disability supports",
+  "disability",
+  [
+   "FSCD wait times",
+   "AISH payments",
+   "PDD services",
+   "Respite care",
+   "Disability program eligibility",
+   "Support worker availability",
+   "Delays in disability assessments",
+   "Disability benefit appeals"
+  ]
+ ],
+ [
+  "Health care",
+  "health",
+  [
+   "Hospital wait times",
+   "Finding a family doctor",
+   "Surgery delays",
+   "Mental health services",
+   "Ambulance response times",
+   "Home care"
+  ]
+ ],
+ [
+  "Roads and city services",
+  "roads",
+  [
+   "Snow removal",
+   "Potholes",
+   "Road repairs",
+   "Sidewalk maintenance",
+   "Crosswalk safety",
+   "Road closures"
+  ]
+ ],
+ [
+  "Schools and education",
+  "education",
+  [
+   "School services",
+   "Class sizes",
+   "School transportation",
+   "Classroom supports",
+   "School funding",
+   "School closures"
+  ]
+ ],
+ [
+  "Immigration",
+  "immigration",
+  [
+   "Immigration processing",
+   "Citizenship delays",
+   "Family sponsorship",
+   "Study permits",
+   "Work permits",
+   "Permanent residence applications"
+  ]
+ ],
+ [
+  "Housing",
+  "housing",
+  [
+   "Affordable housing",
+   "Rental assistance",
+   "Supportive housing",
+   "Housing wait lists",
+   "Tenant protections"
+  ]
+ ],
+ [
+  "Banking and finance",
+  "banking",
+  [
+   "Access to halal home financing",
+   "Bank fees",
+   "Banking access",
+   "Mortgage rules",
+   "Consumer protections"
+  ]
+ ],
+ [
+  "Environment",
+  "climate",
+  [
+   "Wildlife protection",
+   "Air quality",
+   "Water pollution",
+   "Habitat conservation",
+   "Industrial emissions"
+  ]
+ ],
+ [
+  "Taxes and benefits",
+  "tax",
+  [
+   "Canada Child Benefit",
+   "Disability Tax Credit",
+   "Income tax refunds",
+   "GST credit",
+   "Tax filing assistance"
+  ]
+ ],
+ [
+  "Public transit",
+  "transit",
+  [
+   "Bus frequency",
+   "Transit fares",
+   "Accessible transit",
+   "Bus stop safety",
+   "Transit routes"
+  ]
+ ],
+ [
+  "Waste, water & local services",
+  "waste",
+  [
+   "Waste, water & local services"
+  ]
+ ],
+ [
+  "Parks, recreation & libraries",
+  "parks",
+  [
+   "Parks, recreation & libraries"
+  ]
+ ],
+ [
+  "Community safety",
+  "safety",
+  [
+   "Community safety"
+  ]
+ ],
+ [
+  "Employment & labour",
+  "work",
+  [
+   "Employment & labour"
+  ]
+ ],
+ [
+  "Foreign policy & international affairs",
+  "foreign",
+  [
+   "Foreign policy & international affairs"
+  ]
+ ],
+ [
+  "Indigenous & community governance",
+  "indigenous",
+  [
+   "Indigenous & community governance"
+  ]
+ ],
+ [
+  "Access to information & privacy",
+  "information",
+  [
+   "Access to information & privacy"
+  ]
+ ],
+ [
+  "Student & family support",
+  "student-support",
+  [
+   "Student & family support"
+  ]
+ ]
+];
+const simpleSwitch=document.createElement('button');
+simpleSwitch.className='quiet';simpleSwitch.id='view-switch';
+$('.header-actions').prepend(simpleSwitch);
+function simpleFrame(){
+ document.body.classList.toggle('cp-simple',simple.active);
+ document.body.classList.toggle('cp-landing',flow.view.startsWith('simple-'));
+ simpleSwitch.textContent=simple.active?'Classic view':'Simple view';
+ simpleSwitch.setAttribute('aria-label',simple.active?'Use classic view':'Use simple view');
+}
+simpleSwitch.onclick=()=>{
+ simple.active=!simple.active;simple.pending=null;simple.manual=false;
+ flow.history=[];flowMove(simple.active?'simple-home':'start',{stage:0,remember:false});
+};
+function simpleList(rows,max,label){
+ if(rows.length<=max)return rows.join('');
+ return rows.slice(0,max).join('')+'<details class="cp-more"><summary>Show '+(rows.length-max)+' more '+label+'</summary>'+rows.slice(max).join('')+'</details>';
+}
+const simpleTile=(name,action,key,help='',symbol='message')=>tile(esc(name),esc(help),'cp-'+action,symbol,'data-value="'+esc(key)+'"');
+function simpleResults(input){
+ const q=E.norm(input),found=[],categories=[];
+ for(const [name,key,aliases] of [['Combat hate','hate','racism reporting discrimination islamophobia antisemitism bias'],['Halt tax increases','tax','property income taxes municipal provincial federal']]){
+  if(!q||E.norm(name+' '+aliases).includes(q))found.push(simpleTile(name,key,''));
+ }
+ simpleTopics.forEach(([title,id,items],i)=>{
+  if(!q)categories.push(simpleTile(title,'group',i));
+  else items.forEach((item,j)=>{if(E.norm(title+' '+item).includes(q))found.push(simpleTile(item,'pick',i+'-'+j,title));});
+ });
+ return found.join('')+simpleList(categories,5,'categories')||'<p>No matching issue. Try a shorter search.</p>';
+}
+function simpleScreen(v){
+ const stack=body=>'<div class="choice-stack cp-list">'+body+'</div>';
+ if(v==='simple-home')return flowShell('Email your representatives','Find the right office in Canada. Review the draft and send it from your own inbox.',
+ stack('<div class="cp-scene"><svg viewBox="0 0 340 114" fill="#b3d7c9"><circle cx="248" cy="42" r="34" fill="#ffda92"/><path d="M0 97Q65 43 137 80T340 73V111H0" fill="#d6eae2"/><path d="M45 108V75h31V51h32v56M235 109V63h22V47h23v61"/><g stroke="#175849" stroke-width="2" stroke-linejoin="round"><path fill="#fffdf4" d="M115 107V62h110v45M107 62l63-29 63 29zM170 33V7"/><g stroke="none" fill="#c22337"><path d="M171 7h28v14h-28z"/><path fill="white" d="M178 7h14v14h-14z"/><path transform="translate(179 8) scale(.375)" d="M16 1l-3 6-3-2 1 10-5-5-1 3-5-1 2 6-2 1 9 6-1 3 7-1v5h2v-5l7 1-1-3 9-6-2-1 2-6-5 1-1-3-5 5 1-10-3 2z"/></g><path d="M110 69h120m-110 31h100M104 107h132M129 69v31m15-31v31m52-31v31m15-31v31M161 100V79a9 9 0 0 1 18 0v21"/><circle cx="170" cy="51" r="4" fill="#ffda92"/><path d="M26 108h289M54 41l6 4 6-4m12-14 5 3 5-3" fill="none"/></g><path fill="#438573" d="M6 107q0-28 22-18 7-41 26 0 29-7 32 18M251 107q1-27 19-19 22-55 38 0 21-4 28 19"/></svg></div>'+simpleTile('Raise an issue','issues','','Find someone who can act on your concern.')+
+ simpleTile('Join a campaign','campaigns','','Start with a ready-to-edit email.','mail')+
+ flowBtn('Quick email · Shorter FSCD wait times →','cp-quick','secondary cp-quick')+
+ '<p class="flow-hint">Free · No account · No ads · Independent of government</p>'),
+ {back:false,footer:'<button class="text-button" data-legal="home">Privacy, terms &amp; safety</button>'});
+ if(v==='simple-issues')return flowShell('What’s the issue?','',`<input type="search" id="cp-query" aria-label="Search issues" placeholder="Search issues, e.g. FSCD" value="${esc(simple.query)}"><div class="choice-stack cp-list" id="cp-results">${simpleResults(simple.query)}</div>`);
+ if(v==='simple-group'){
+  const [name,id,items]=simpleTopics[simple.topic];
+  return flowShell(esc(name),'Choose the closest match.',stack(simpleList(items.map((s,j)=>simpleTile(s,'pick',simple.topic+'-'+j)),4,'issues')));
+ }
+ if(v==='simple-tax')return flowShell('Halt tax increases','Which tax are you concerned about?',stack(['Municipal property tax','Provincial or territorial tax','Federal tax'].map((s,i)=>simpleTile(s,'tax-level',i)).join('')));
+ if(v==='simple-hate')return flowShell('Combat hate','For immediate danger or a crime in progress, call 911.',stack(
+ simpleTile('Report a hate incident','report','','Find police reporting options.','pin')+
+ simpleTile('Ask for action against hate','prevent','','Write about prevention and support.','mail')+
+ '<p>Emailing representatives does not file a police report. Leave out identifying details.</p>'));
+ if(v==='simple-report')return flowShell('Report a hate incident','For emergencies or a crime in progress, call 911.',
+ '<p>Contact the police service where the incident happened. For non-urgent reports use its official non-emergency number.</p><h3>In Edmonton</h3><p>Call 780-423-4567 for non-emergencies or check the <a href="https://www.edmontonpolice.ca/reporthate" target="_blank" rel="noopener noreferrer">Edmonton Police reporting page ↗</a>.</p><p>CivicPost does not collect incident details or submit reports.</p>');
+}
+function simpleBegin(id,title,levels,request){
+ const issue=D.issues.find(x=>x.id===id);
+ if(!issue)return toast('This topic is unavailable.');
+ simple.pending={id,title,levels:levels||issue.levels,request:request||'What steps can your office take, and when can residents expect an update?'};
+ if(locationValid()&&!flowMunicipalityPending())simpleContinue();
+ else flowMove('start',{stage:0});
+}
+function simpleContinue(replaceDraft=false){
+ const x=simple.pending;
+ if(!x||!locationValid())return;
+ if(flowMunicipalityPending()&&flow.municipalitySkipped!==flowMunicipalityKey())return flowMove('municipality');
+ if((state.body||state.subject||state.concern)&&state.topic!==x.title&&!replaceDraft){
+  modal('<h2>Start a new message?</h2><p>Unsaved edits to your current draft will be lost. Close to keep it.</p>'+flowBtn('Start new message','cp-replace',''));
+  return;
+ }
+ if(state.topic!==x.title||state.issue!==x.id){
+  invalidate();Object.assign(state,{issue:x.id,levels:[...x.levels],topic:x.title,request:x.request,concern:'',impact:'',body:'',subject:'',serviceDetail:'',draftContext:''});
+ }
+ simple.manual=false;persistLocation();go(2);
+}
+function simpleContacts(groups){
+ const count=E.selectedContacts(state).length;
+ const all=[...groups.main,...groups.additional],used=new Set();
+ const row=c=>{
+  used.add(c.id);
+  return `<label class="contact-card cp-contact ${state.selected.includes(c.id)?'selected':''}"><span><b>${esc([c.name,c.role].filter(Boolean).join(' · '))}</b><small>${esc([c.district||c.jurisdiction,c.email].filter(Boolean).join(' · '))}</small></span><input type="checkbox" data-contact="${esc(c.id)}" ${state.selected.includes(c.id)?'checked':''}></label>`;
+ };
+ let html='';
+ if(simple.manual){
+  const member=D.provinces.find(p=>p.code===state.province)?.title||'provincial representative';
+  html='<h3>Your local representatives</h3>';
+  for(const [level,title,field] of [['municipal','Local councillor','ward'],['provincial','Your '+member,'provRiding'],['federal','Your MP','fedRiding']]){
+   const matching=all.filter(c=>c.level===level&&!c.officeStaff&&!c.manualOnly&&
+    (level==='municipal'?(/councill?or|alderman|conseill/i.test(c.role)&&(c.atLarge||state.ward&&E.norm(c.district)===E.norm(state.ward))):c.scope==='riding'||c.kind==='live'&&c.district));
+   html+=matching.length?matching.map(row).join(''):simpleTile(title,'district',field,'Check your district or use the office directory.','pin');
+  }
+  html+='<h3>Other relevant offices</h3>';
+ }
+ const pool=all.filter(c=>!used.has(c.id));
+ const primary=pool.filter((c,i)=>i<4||state.selected.includes(c.id));
+ html+=primary.map(row).join('');
+ if(simple.manual){
+  const rest=pool.filter(c=>!used.has(c.id));
+  html+=Object.entries(levelNames).map(([level,label])=>{
+   const rows=rest.filter(c=>c.level===level);
+   return rows.length?'<details class="cp-more"><summary>'+esc(label)+' ('+rows.length+')</summary>'+rows.map(row).join('')+'</details>':'';
+  }).join('')+flowBtn('Search the directory','directory-choose','secondary');
+ }
+ if(!all.length)html+='<p>No matching email loaded yet. Check your districts or use the directory and official finders.</p>';
+ if(!simple.manual)html+=flowBtn('Choose my own recipients','cp-manual','secondary');
+ html+=flowBtn('Office details, To / Cc and all options','cp-details','text-button')+flowBtn('Change location','cp-location','text-button');
+ if(groups.serviceRoutes.length)html+=flowBtn('Official service channels','service-links','text-button');
+ return flowShell(simple.manual?'Choose recipients':'Suggested recipients',esc(state.city)+' · '+esc(state.topic||state.issue)+' · Check who should receive the email.',
+ '<div class="choice-stack cp-list">'+html+'</div>',{next:count?'Create email ('+count+') →':'Write without recipients →',action:'cp-draft'});
+}
+function simpleAction(a,val){
+ if(a==='replace'){$('#dialog').close();simpleContinue(true);return;}
+ if(a==='quick'){showCampaign('ab-fscd');return;}
+ if(a==='gps'){window.CivicDeveloper.locate();return;}
+ if(a==='issues'){simple.query='';flowMove('simple-issues');}
+ if(a==='campaigns')showCampaignList();
+ if(a==='group'){
+  simple.topic=Number(val);const [,id,items]=simpleTopics[simple.topic];
+  if(items.length===1)simpleBegin(id,items[0]);else flowMove('simple-group');
+ }
+ if(a==='pick'){
+  const [i,j]=val.split('-').map(Number),[,id,items]=simpleTopics[i];
+  simpleBegin(id,items[j]);
+ }
+ if(['tax','hate','report'].includes(a))flowMove('simple-'+a);
+ if(a==='tax-level'){
+  const kind=['municipal property tax','provincial or territorial tax','federal tax'][+val];
+  simpleBegin('tax','Halt '+kind+' increases',[['municipal','provincial','federal'][+val]],'Please oppose proposed '+kind+' increases in the next budget. Please explain the cost to households, what savings you have considered and how essential services will be protected.');
+ }
+ if(a==='prevent')simpleBegin('safety','Combat hate',['municipal','provincial','federal'],'Please work with community groups to prevent hate, improve reporting options and support people affected. What specific action will you take, and how will you report progress?');
+ if(a==='manual'){
+  simple.manual=true;
+  state.levels=[...new Set([...state.levels,'municipal','provincial','federal'])];render();
+ }
+ if(a==='district'){flow.returnView='location-review';flowMove(val,{stage:0});}
+ if(a==='location')flowMove('start',{stage:0});
+ if(a==='details'){simple.active=false;flow.group='main';flowMove('recipients',{stage:2});}
+ if(a==='draft'){
+  if(!state.body&&!state.subject){
+   Object.assign(state,E.draft(state));state.draftContext=[state.province,state.city,state.municipality||'',state.ward,state.issue].join('|');
+  }
+  editor='edit';flowMove('edit',{stage:3});
+ }
+}
+document.addEventListener('input',e=>{
+ if(e.target.id==='cp-query'){simple.query=e.target.value;$('#cp-results').innerHTML=simpleResults(simple.query);}
+});
+flow.view='simple-home';simpleFrame();
+
 document.body.classList.add('tap-flow');render();

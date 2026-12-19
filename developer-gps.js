@@ -109,7 +109,7 @@
     if (!indexTask) indexTask = (async () => {
       // A returning tab may still have the pre-GPS web loader and manifest.
       // The build pins this script to its own verified, same-origin index.
-      const index = {"path": "data/71c4f2261c0bf2117c98/gps-postal.bin", "bytes": 4857286, "integrity": "sha256-AJoZ5+XpvmswbObNaSfv6ghEA9zMfMeFaDxCWLNKqN8="};
+      const index = {"path": "data/dfd8847925545784775e/gps-postal.bin", "bytes": 4857286, "integrity": "sha256-AJoZ5+XpvmswbObNaSfv6ghEA9zMfMeFaDxCWLNKqN8="};
       const response = await fetch(new URL(index.path, document.baseURI), {
         integrity:index.integrity, credentials:'omit', referrerPolicy:'no-referrer',
         signal:AbortSignal.timeout(20000)
@@ -205,7 +205,17 @@
       }
     }
   }
-  window.CivicDeveloper = {open:() => enabled() ? showMode() : updateUrl(true)};
+  function locate() {
+    if (!enabled()) updateUrl(true);
+    else showMode();
+    panel.querySelector('#gps-heading').textContent = 'Find your community';
+    panel.querySelector('[data-gps="exit"]').textContent = 'Close location search';
+    panel.querySelector('p').textContent = 'Choose a nearby postal code and confirm your districts.';
+    panel.querySelector('[data-gps="demo"]').hidden = true;
+    panel.scrollIntoView({block:'start'});
+    run('locate');
+  }
+  window.CivicDeveloper = {locate,open:() => enabled() ? showMode() : updateUrl(true)};
   window.addEventListener('popstate',showMode);
   showMode();
 })();

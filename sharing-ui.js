@@ -110,6 +110,14 @@ async function showShareDraft(){
  stopQRScanner();importGeneration++;const generation=++shareGeneration;
  try{sharedExport=SH.fromState(state);sharedToken='';modal(`<h2>Share this draft.</h2><p class="small">Preparing the QR code on your device…</p>`);sharedToken=await SH.encode(sharedExport);await loadQRTools();if(generation!==shareGeneration||!$('#dialog').open)return;
   modal(`<p class="section-kicker">SHARE A DRAFT</p><h2>CivicPost draft QR</h2><p>The QR code contains your selected recipients, subject and message. Anyone with it can read them. Remove personal details before sharing.</p><div id="draft-qr-stage" class="qr-stage"></div><p id="qr-size-note" class="small muted"></p><div class="row">${!window.MoneySnapshotAndroid?button('Download QR image','qr-image','secondary small'):''}${button('Copy share code','qr-copy','secondary small')}${button('Download draft file','qr-export','secondary small')}</div><p class="small muted">In CivicPost, choose <b>Import QR / draft</b> and select a QR image, paste the code, or open the draft file. A phone camera opens the public CivicPost draft preview. On Android you can also choose Open in CivicPost. Importing a QR image or code inside the app works offline.</p>`);
+  const draftUrl=SH.link(sharedToken);
+  const shareBox=document.createElement('details');
+  shareBox.className='cp-more';
+  shareBox.innerHTML='<summary>Share a draft link on social media</summary><p>Anyone with the link can read the message and addresses. Remove private information first.</p><button class="button secondary small" data-copy-public>Copy draft link</button> '+(navigator.share?'<button class="button secondary small" data-native-public>More apps</button>':'')+'<p>Paste the link into WhatsApp, Instagram, Facebook, X, Messenger, Threads, LinkedIn, Signal, Telegram or another app.</p>';
+  $('#dialog-content').append(shareBox);
+  shareBox.querySelector('[data-copy-public]').onclick=()=>copyText(draftUrl);
+  const nativeShare=shareBox.querySelector('[data-native-public]');
+  if(nativeShare)nativeShare.onclick=()=>navigator.share({url:draftUrl}).catch(err=>{if(err.name!=='AbortError')toast('Copy the link to share it instead.');});
   renderShareQR(SH.link(sharedToken), 'CivicPost draft QR code', 'CivicPost_Draft_QR.png');
  }catch(e){toast(e.message);}
 }

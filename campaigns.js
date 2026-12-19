@@ -54,6 +54,10 @@ function campaignSocialLinks(url, text) {
     ['Facebook', 'https://www.facebook.com/sharer/sharer.php?u=' + address],
     ['X', 'https://twitter.com/intent/tweet?url=' + address + '&text=' + encodeURIComponent(text)],
     ['LinkedIn', 'https://www.linkedin.com/sharing/share-offsite/?url=' + address],
+    ['Telegram', 'https://t.me/share/url?url=' + address + '&text=' + encodeURIComponent(text)],
+    ['Reddit', 'https://www.reddit.com/submit?url=' + address + '&title=' + encodeURIComponent(text)],
+    ['Bluesky', 'https://bsky.app/intent/compose?text=' + encodeURIComponent(text + ' ' + url)],
+    ['Threads', 'https://www.threads.net/intent/post?text=' + encodeURIComponent(text + ' ' + url)],
     ['WhatsApp', 'https://wa.me/?text=' + encodeURIComponent(text + '\n' + url)]
   ];
   const target = window.MoneySnapshotAndroid ? '_self' : '_blank';
@@ -72,16 +76,16 @@ async function showCampaign(id) {
   modal(`<h2>${esc(campaign.title)}</h2>
     <p>${esc(campaign.summary)}</p>
     ${campaign.background ? `<p><a href="${esc(campaign.background.url)}" target="_blank" rel="noopener noreferrer">${esc(campaign.background.label)}</a></p>` : ''}
+    <div id="campaign-compose" aria-live="polite">Loading the recipient…</div>
     <nav aria-label="Share this campaign">
       <h3>Share this campaign</h3>
-      <div class="row">${campaignSocialLinks(postURL, campaign.summary)}</div>
+      <div><div class="row">${campaignSocialLinks(postURL, campaign.summary)}</div><p class="small">For Instagram, Messenger, TikTok, Snapchat, Signal, Pinterest, Mastodon or another app, share from your device or copy the page link.</p></div>
     </nav>
     <p><a href="${postURL}">Campaign page</a> · <button class="text-button" data-copy-campaign>Copy page link</button></p>
     <div class="row">
       ${navigator.share ? '<button class="button secondary small" data-share-post>Share campaign post</button>' : ''}
       <button class="button secondary small" data-copy-post>Copy campaign post</button>
     </div>
-    <div id="campaign-compose" aria-live="polite">Loading the recipient…</div>
     <p><strong>Subject</strong><br>${esc(campaign.subject)}</p>
     <div class="campaign-message">${esc(campaign.body)}</div>
     <div id="campaign-qr"></div>
