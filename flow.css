@@ -55,3 +55,9 @@ html:has(.tap-flow){height:100%;overflow:hidden}
 #cp-query{display:block;width:100%;max-width:650px;margin:0 auto 12px}
 .tap-flow .header-actions #view-switch{white-space:nowrap}
 @media(max-width:520px){.tap-flow .header{padding:4px 8px;gap:4px}.tap-flow .header-actions{gap:4px}.tap-flow .header-actions .quiet{padding:6px}.tap-flow .header #import-open{display:none}.tap-flow .brand{font-size:17px;gap:4px}.tap-flow .brand img{width:24px;height:24px}}
+.cp-support h3{font-size:16px;margin:12px 0 0;color:#1b5142}
+.cp-support .choice-tile{min-height:54px;padding:12px 15px;overflow-wrap:anywhere}
+.cp-support>.text-button{justify-self:start}
+.cp-list{grid-template-columns:minmax(0,1fr)}
+.cp-resource{display:block;overflow-wrap:anywhere;font-weight:600;padding:12px 10px;line-height:1.35}
+.cp-list .cp-more{min-width:0}

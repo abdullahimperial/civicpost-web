@@ -11,13 +11,18 @@ const tile=(title,detail,action,symbol='message',attrs='')=>`<button class="choi
 function flowShell(title,intro,body,{next='',action='',skip='',skipAction='',back=true,footer='',cls=''}={}){
  return `<div class="flow-heading"><p class="section-kicker">${flowStages[step]} · ${step+1} of 4</p><h2 id="flow-title">${title}</h2>${intro?`<p class="flow-intro">${intro}</p>`:''}</div><div class="flow-content ${cls}" id="flow-content">${body}</div><div class="flow-actions">${back?flowBtn('← Back','back','text-button'): '<span></span>'}<div class="flow-forward">${skip?flowBtn(skip,skipAction,'text-button'):''}${next?flowBtn(next,action,''):''}${footer}</div></div>`;
 }
+function flowContext(){return [state.province,state.city,state.municipality,state.ward,state.issue,state.topic].join('|');}
 function flowMove(view,{stage=step,remember=true}={}){
- if(remember)flow.history.push({view:flow.view,stage:step,page:flow.page,group:flow.group,district:flow.district,returnView:flow.returnView});
+ if(remember)flow.history.push({view:flow.view,context:flowContext(),topicIndex:simple.topic,stage:step,page:flow.page,group:flow.group,district:flow.district,returnView:flow.returnView});
  if(flow.history.length>80)flow.history.shift();
  step=stage;flow.view=view;flow.page=0;flow.search='';render();$('#panel').focus({preventScroll:true});
 }
-function flowBack(){if(flow.view==='simple-report')policePlaces=[];if(simple.active&&simple.manual&&step===2&&flow.view==='recipients'){simple.manual=false;render();return;}const p=flow.history.pop();if(p){step=p.stage;Object.assign(flow,p);render();$('#panel').focus({preventScroll:true});}else if(step)go(step-1);else flowMove('start',{remember:false});}
+function flowBack(){if(flow.view==='simple-report')policePlaces=[];if(simple.active&&simple.manual&&step===2&&flow.view==='recipients'){simple.manual=false;render();return;}let p=flow.history.pop();
+ // Back must never reopen a recipient list or draft from a different place.
+ while(p&&p.stage>=2&&(!locationValid()||needsProgram(simple.pending)||draftChanged(state.issue)||p.context!==flowContext()))p=flow.history.pop();
+ if(p){step=p.stage;if(p.topicIndex!==undefined)simple.topic=p.topicIndex;Object.assign(flow,p);render();$('#panel').focus({preventScroll:true});}else if(step)go(step-1);else flowMove('start',{remember:false});}
 go=function(n){
+ if(n>1&&needsProgram(simple.pending)){if($('#dialog').open)$('#dialog').close();return locationValid()?openSupport():flowMove('start',{stage:0});}
  if(n>0&&!locationValid()){toast(state.locationConfirmed===false?'Confirm the suggested city first.':'Choose your province or territory and community first.');return;}
  if(n>0&&step===0&&flowMunicipalityPending()&&flow.municipalitySkipped!==flowMunicipalityKey()){flowMove('municipality');return;}
  if(n>1&&(!state.issue||!state.levels.length)){toast('Choose an issue and at least one level of government.');return;}
@@ -34,7 +39,7 @@ function flowPages(items,make,size=4){
 }
 function flowLocationReview(){
  const municipality=E.municipalityFor(state),municipalLabel=municipality.name&&E.norm(municipality.name)!==E.norm(state.city)?`<small>Municipal services: ${esc(municipality.name)}</small>`:flowMunicipalityPending()?'<small>Municipal authority needs confirmation</small>':'';
- return flowShell('Your community.', 'Confirm the place your message is about.',`<div class="location-card">${icon('pin')}<div><strong>${esc(state.city)}</strong><span>${esc(D.provinces.find(p=>p.code===state.province)?.name||state.province)}</span>${municipalLabel}${state.postal?`<small>${esc(state.postal)}</small>`:''}</div>${flowBtn('Change','start','text-button')}</div>${municipality.choices.length?flowBtn('Review municipal authority','municipality','text-button'):''}<div class="choice-grid compact">${tile('Districts & school board','Review or add optional details','location-details','building')}${tile(rememberLocation?'Location remembered':'Remember this location','Only on this device','remember','lock',`aria-pressed="${rememberLocation}"`)}</div><p class="flow-hint">${state.ward||state.provRiding||state.fedRiding||state.schoolBoard?'District or board choices saved. Review them above.':'Ward, riding and school board are optional. Add them for more precise matches.'}</p>`,{next:simple.active&&simple.pending?'Find recipients →':'Choose issue →',action:'next-stage'});
+ return flowShell('Your community.', 'Confirm the place your message is about.',`<div class="location-card">${icon('pin')}<div><strong>${esc(state.city)}</strong><span>${esc(D.provinces.find(p=>p.code===state.province)?.name||state.province)}</span>${municipalLabel}${state.postal?`<small>${esc(state.postal)}</small>`:''}</div>${flowBtn('Change','start','text-button')}</div>${municipality.choices.length?flowBtn('Review municipal authority','municipality','text-button'):''}<div class="choice-grid compact">${tile('Districts & school board','Review or add optional details','location-details','building')}${tile(rememberLocation?'Location remembered':'Remember this location','Only on this device','remember','lock',`aria-pressed="${rememberLocation}"`)}</div><p class="flow-hint">${state.ward||state.provRiding||state.fedRiding||state.schoolBoard?'District or board choices saved. Review them above.':'Ward, riding and school board are optional. Add them for more precise matches.'}</p>`,{next:needsProgram(simple.pending)?'Choose a program →':simple.active&&simple.pending?'Find recipients →':'Choose issue →',action:'next-stage'});
 }
 function flowMunicipalityKey(){return state.province+'|'+E.norm(state.city);}
 function flowMunicipalityPending(){return ['ambiguous','confirmation-needed'].includes(E.municipalityFor(state).status);}
@@ -49,8 +54,8 @@ locationPanel=function(){
  if(flow.view.startsWith('simple-'))return simpleScreen(flow.view);
  const v=flow.view,p=D.provinces.find(p=>p.code===state.province),city=E.cityFor(state);
  if(v==='municipality')return flowMunicipality();
- if(v==='start'&&simple.active&&simple.pending)return flowShell('Where is your community?',esc(simple.pending.title),
- `<div class="choice-stack">${window.CivicDeveloper?tile('Use my location','Check a nearby postal code with GPS','cp-gps','pin'):'<a class="choice-tile" href="https://civicpost.ca/?developer=1">'+icon('pin')+'<span><b>Find my postal code with GPS ↗</b><small>Use your browser, then enter the code here.</small></span></a>'}${tile('Use a postal code','Confirm your community and districts','postal','pin')}${tile('Choose manually','Select a province and enter any community','province','city')}${locationValid()?tile('Use '+esc(state.city),'Review your location','location-review','check'):''}</div><p class="flow-hint">Live matching shares location and issue filters with Cloudflare. <button class="text-button" data-flow="location-privacy">Location privacy</button></p>`);
+ if(v==='start'&&simple.active&&simple.pending)return flowShell('Where is your community?',esc(needsProgram(simple.pending)?'Disability supports':simple.pending.title),
+ `<div class="choice-stack">${window.CivicDeveloper?tile('Use my location','Check a nearby postal code with GPS','cp-gps','pin'):'<a class="choice-tile" href="https://civicpost.ca/?developer=1">'+icon('pin')+'<span><b>Find my postal code with GPS ↗</b><small>Use your browser, then enter the code here.</small></span></a>'}${tile('Use a postal code','Confirm your community and districts','postal','pin')}${tile('Choose manually','Select a province or territory and enter any community','province','city')}${locationValid()?tile('Use '+esc(state.city),'Review your location','location-review','check'):''}</div><p class="flow-hint">Live matching shares location and issue filters with Cloudflare. <button class="text-button" data-flow="location-privacy">Location privacy</button></p>`);
  if(v==='start')return flowShell('Where is your community?','Your voice. Your email. Your privacy.',`<div class="choice-stack">${tile('Use a postal code','Find possible districts from the downloaded database','postal','pin')}${tile('Choose manually','Select a province and enter any community','province','city')}${tile('Suggest my city','Approximate internet location · no GPS','suggest','globe')}${locationValid()?tile('Use '+esc(state.city),'Continue with your current location','location-review','check'):''}</div><p class="flow-hint">No account. No AI drafting. You send from your inbox. Live office matching shares location and issue details with Cloudflare. <button class="text-button" data-legal="privacy">Privacy policy</button></p>`,{back:false});
  if(v==='province')return flowShell('Province or territory?','Choose where your community is.',flowPages(D.provinces,p=>tile(esc(p.name),'','pick-province','pin',`data-value="${p.code}"`)));
  if(v==='city')return flowShell('Which community?','Any Canadian city, town or community can be entered.',`${field('city','City, town or community','e.g. Edmonton')}<datalist id="cities">${E.municipalityNames(state.province).map(n=>`<option value="${esc(n)}">`).join('')}</datalist><p class="flow-hint">${esc(p?.name||'Choose a province first.')} ${flowBtn('Change province','province','text-button')}</p>`,{next:'Use this community →',action:'city-done'});
@@ -59,9 +64,9 @@ locationPanel=function(){
  if(v==='city-confirm')return flowShell(state.city?'Is this your community?':'Which community is this?','A postal code or internet location is a starting point.',`<div class="location-card">${icon('pin')}<div><strong>${esc(state.city||'Community not resolved')}</strong><span>${esc(p?.name||state.province)}</span><small>${esc(state.postal)}</small></div></div><p class="flow-hint">${lookup?'Postal codes can cross boundaries. Confirm each suggested district on its official page.':'The city is approximate. It does not identify your ward or school board.'}</p>${lookupResult?.offline?.coordinateReview?notes('This postal record has conflicting location data. District suggestions are withheld. Confirm your community and use the official ward and riding finders.','amber'):''}${lookup?flowBtn('Results, warnings & sources','lookup-details','secondary small'):''}<p class="lookup-status" role="status">${esc(lookupStatus||locationStatus)}</p>`,{next:state.city?'Yes, this is my community →':'Enter my community →',action:state.city?'confirm-city':'edit-city',skip:'Change',skipAction:'edit-city'});
  if(v==='district'){
   const levels=flowDistricts(),level=levels[flow.district];if(!level)return flowLocationReview();
-  const groups=lookupGroups(level);return flowShell(level==='municipal'?'Which ward or district?':level==='provincial'?'Which provincial riding?':'Which federal riding?',`Possible matches · ${flow.district+1} of ${levels.length}. Choose only after checking.`,flowPages(groups,g=>tile(esc(g.first.district),g.reps.some(r=>state.liveChosen.includes(r.id))?'Your current choice':'Choose this district','pick-district','building',`data-value="${esc(g.first.id)}"`),3)+`<p class="flow-hint">Postal codes can cross boundaries. ${flowBtn('Official sources & warnings','lookup-details','text-button')}</p>`,{skip:'Leave unresolved',skipAction:'district-skip'});
+  const groups=lookupGroups(level);return flowShell(level==='municipal'?'Which ward or district?':level==='provincial'?'Which provincial or territorial riding?':'Which federal riding?',`Possible matches · ${flow.district+1} of ${levels.length}. Choose only after checking.`,flowPages(groups,g=>tile(esc(g.first.district),g.reps.some(r=>state.liveChosen.includes(r.id))?'Your current choice':'Choose this district','pick-district','building',`data-value="${esc(g.first.id)}"`),3)+`<p class="flow-hint">Postal codes can cross boundaries. ${flowBtn('Official sources & warnings','lookup-details','text-button')}</p>`,{skip:'Leave unresolved',skipAction:'district-skip'});
  }
- if(v==='location-details')return flowShell('Make your matches more precise.','Every choice here is optional.',`<div class="choice-grid">${tile('Ward / district',esc(state.ward||'Not selected'),'ward','city')}${tile('Provincial riding',esc(state.provRiding||'Not selected'),'provRiding','building')}${tile('Federal riding',esc(state.fedRiding||'Not selected'),'fedRiding','globe')}${tile('School authority',esc(state.schoolBoard||'Choose your actual board'),'board','book')}</div><div class="inline-options">${flowBtn('Postal lookup','postal','text-button')}${flowBtn('Location privacy','location-privacy','text-button')}</div>`,{next:'Done →',action:'location-review',skip:'Skip optional details',skipAction:'location-review'});
+ if(v==='location-details')return flowShell('Make your matches more precise.','Every choice here is optional.',`<div class="choice-grid">${tile('Ward / district',esc(state.ward||'Not selected'),'ward','city')}${tile('Provincial / territorial riding',esc(state.provRiding||'Not selected'),'provRiding','building')}${tile('Federal riding',esc(state.fedRiding||'Not selected'),'fedRiding','globe')}${tile('School authority',esc(state.schoolBoard||'Choose your actual board'),'board','book')}</div><div class="inline-options">${flowBtn('Postal lookup','postal','text-button')}${flowBtn('Location privacy','location-privacy','text-button')}</div>`,{next:'Done →',action:'location-review',skip:'Skip optional details',skipAction:'location-review'});
  if(v==='ward')return flowManualField('ward','Municipal ward or district',city?`<a href="${esc(city.wardFinder)}" target="_blank" rel="noopener noreferrer">Find your ward on the official city website ↗</a>`:'Not every municipality has wards. A city alone cannot identify a riding.',city?.wards||[]);
  if(v==='provRiding'||v==='fedRiding')return flowManualField(v,v==='provRiding'?'Provincial / territorial riding':'Federal riding',`Choose an exact directory name to match its office. Wards and ridings are different areas. <a href="${esc(v==='provRiding'?p?.members:D.federalMembers)}" target="_blank" rel="noopener noreferrer">Official member finder ↗</a>`,E.ridings(state.province,v==='provRiding'?'provincial':'federal'));
  if(v==='board'||v==='board-manual')return flowBoard();
@@ -75,11 +80,68 @@ function flowBoard(){
 function flowBoardResults(boards){return boards.length?flowPages(boards,b=>tile(esc(b),b===state.schoolBoard?'Current choice':'','pick-board','book',`data-value="${esc(b)}"`),window.innerWidth<=700?1:2):'<p>No matching authority. Try a broader name or leave it unresolved.</p>'+flowBtn('Board not listed? Enter its name','board-manual','text-button');}
 issuePanel=function(){
  const issue=D.issues.find(i=>i.id===state.issue);
+ if(flow.view==='support')return supportScreen();
  if(flow.view==='issues')return flowShell('What would you like to raise?','Choose the closest topic.',flowPages(D.issues,i=>`<button class="choice-tile ${state.issue===i.id?'chosen':''}" data-issue="${i.id}" aria-pressed="${state.issue===i.id}">${icon(i.icon)}<span><b>${esc(i.name)}</b></span><span class="tile-arrow" aria-hidden="true">›</span></button>`,4));
  if(flow.view==='service')return flowShell('Which local service?','Different providers can handle these services.',`<div class="choice-grid">${[['garbage','Garbage & organics'],['recycling','Recycling / Blue Box'],['water','Water & sewer'],['','All / not sure']].map(([id,n])=>tile(n,'','pick-service','leaf',`data-value="${id}"`)).join('')}</div>`,{skip:'Skip refinement',skipAction:'service-skip'});
- return flowShell('Who should hear about it?','Suggested levels are selected. Adjust them if needed.',`<div class="level-choices">${Object.entries(levelNames).filter(([l])=>state.issue!=='banking'||issue.levels.includes(l)).map(([l,name])=>`<button class="level-choice ${state.levels.includes(l)?'chosen':''}" data-flow="toggle-level" data-value="${l}" aria-pressed="${state.levels.includes(l)}">${icon(state.levels.includes(l)?'check':'building')}<span>${name}</span></button>`).join('')}</div>${flowBtn('Responsibilities & guidance','issue-details','text-button')}`,{next:'Find offices →',action:'next-stage'});
+ return flowShell('Who should hear about it?',state.topic?esc(state.topic):'Suggested levels are selected. Adjust them if needed.',`${supportLink()}<div class="level-choices">${Object.entries(levelNames).filter(([l])=>state.issue!=='banking'||issue.levels.includes(l)).map(([l,name])=>`<button class="level-choice ${state.levels.includes(l)?'chosen':''}" data-flow="toggle-level" data-value="${l}" aria-pressed="${state.levels.includes(l)}">${icon(state.levels.includes(l)?'check':'building')}<span>${name}</span></button>`).join('')}</div>${flowBtn('Responsibilities & guidance','issue-details','text-button')}`,{next:'Find offices →',action:'next-stage'});
 };
-function flowContactGroups(){const g=E.recipientGroups(state);return {...g,selected:E.selectedContacts(state)};}
+function issueHint(issue){
+ if(issue?.id==='safety')return policeUrgent;
+ if(issue?.id==='student-support')return 'Choose the school authority that serves your school. Check that a specialist contact handles your specific program.';
+ return issue?.hint;
+}
+// A broad ministry tag does not prove responsibility for a named program.
+// Keep the full directory available for manual review and never infer a riding.
+function relevantOffice(c,s,x){
+ if(s.selected.includes(c.id)||c.scope!=='ministry')return true;
+ const role=c.role||'';
+ if(x?.region&&x.region!=='CA'){
+  if(x.region!==s.province)return false;
+  if(s.province==='BC')return (/children|autism/i.test(x.title)?/Children and Family/:/Social Development/).test(role);
+  if(s.province==='ON')return /Children, Community/.test(role);
+  if(s.province==='MB')return /Families/.test(role);
+  if(s.province==='QC'&&/Québec Pension|Supplement/.test(x.title))return false;
+  if(s.province==='SK'&&/Autism/.test(x.title)||s.province==='NL'&&/Special Assistance/.test(x.title))return false;
+ }
+ if(s.issue==='work'&&c.level==='federal')return !/Industry/.test(role);
+ if(s.issue==='parks'&&c.level==='federal')return !/Sport/.test(role);
+ if(s.issue==='tax'&&/tax increases/i.test(s.topic))return !/Social|Opportunities/.test(role);
+ if(s.issue==='education')return !/Post.Secondary|Advanced Education|Ministre — Famille/i.test(role);
+ if(s.issue==='health'&&s.topic&&!/mental health|home care/i.test(s.topic))
+  return !/Housing, Addictions|^Minister — Long.Term Care|^Minister — Mental Health/.test(role);
+ if(s.issue==='climate'&&/air quality|industrial emissions/i.test(s.topic))return !/Fisheries/.test(role);
+ if(s.issue==='housing'&&s.topic==='Tenant protections')return !/^SHQ/.test(role);
+ return true;
+}
+function flowContactGroups(){
+ const g=E.recipientGroups(state);
+ const keep=c=>relevantOffice(c,state,simple.pending);
+ const main=g.main.filter(keep);
+ const additional=[...g.additional.filter(keep),...g.main.filter(c=>!keep(c)),...g.additional.filter(c=>!keep(c))];
+ return {...g,main,additional,selected:E.selectedContacts(state)};
+}
+function supportLink(){
+ const x=simple.pending;
+ if(!x?.source||needsProgram(x)||x.title!==state.topic)return '';
+ return '<a class="cp-resource" href="'+esc(E.safeURL(x.source))+'" target="_blank" rel="noopener noreferrer">Program information · '+esc(regionName(x.region))+' ↗</a>';
+}
+function officeFinders(groups){
+ const seen=new Set();
+ const links=[];
+ function add(url,title){
+  const safe=E.safeURL(url);
+  if(!safe||seen.has(safe))return;
+  seen.add(safe);
+  links.push('<a class="cp-resource" href="'+esc(safe)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+' ↗</a>');
+ }
+ const p=D.provinces.find(p=>p.code===state.province);
+ if(state.levels.includes('provincial'))add(p.members,'Find your '+p.title);
+ if(state.levels.includes('federal'))add(D.federalMembers,'Find your MP');
+ if(state.levels.includes('school'))add(p.education,'School authority information');
+ for(const c of groups.finders)add(c.source,c.role);
+ return links.join('');
+}
+
 function flowContactDetails(id){const c=E.contactsFor(state).find(c=>c.id===id)||E.selectedContacts(state).find(c=>c.id===id);if(c)modal(`<h2>Office details</h2>${contactCard(c)}`);}
 function flowContactCard(c){
  const selected=state.selected.includes(c.id),label=c.kind==='shared'?'Shared draft · verify':c.kind==='custom'?'Added by you':c.email?(c.serviceProvider?'Service provider inbox':c.emailType==='office'||c.kind==='curated'?'Office / role inbox':'Published work email'):c.kind==='service-route'?'Official service channel':'Official finder';
@@ -136,6 +198,7 @@ contactsPanel=function(){
 const promptPages=[['topic','Give it a short title.','A few words about the issue.',false],['concern','What needs to change?','Describe the concern, relevant dates or service involved.',true],['impact','How does it affect you?','Explain the effect on you or your community. Avoid sensitive identifiers.',false],['request','What action would help?','For example: a review, an explanation or a timeline.',false],['name','How would you like to sign?','Your name is optional.',false]];
 messagePanel=function(){
  const rec=E.selectedContacts(state),v=flow.view;
+ if(v==='message-start'&&simple.pending?.source)return flowShell('Your message.',esc(state.topic),flowBtn('Create editable draft','cp-draft','')+flowBtn('Use writing prompts','guide','secondary')+flowBtn('Write my own','edit','text-button'));
  if(v==='message-start')return flowShell('Put it in your words.','Choose how you would like to start.',`<div class="choice-stack">${tile('Help me write','Short prompts build an editable draft','guide','message')}${tile('Write myself','Start with a subject and your own message','edit','mail')}</div><p class="flow-hint">The guided draft uses your words and local templates. Your message is not sent to an AI service.</p>`);
  if(v.startsWith('prompt-')){const i=Number(v.slice(7)),[key,title,hint,required]=promptPages[i];return flowShell(title,hint,`${['topic','name'].includes(key)?field(key,key==='topic'?'Issue title':'Your name',key==='topic'?'e.g. Accessible school transport':'Your name'):area(key,({concern:'Your concern',impact:'Effect on you or your community',request:'Requested action'})[key],'Write in your own words.',4)}<p class="flow-hint">Prompt ${i+1} of ${promptPages.length}${required?' · Required':' · Optional'}</p>`,{next:'Continue →',action:'prompt-next',skip:required?'':'Skip for now',skipAction:'prompt-next',cls:'writing-prompt'});}
  if(v==='style')return flowShell('Make the draft yours.','Choose a tone and letter framework.',`<p class="choice-label">Tone</p><div class="choice-row">${[['respectful','Constructive'],['firm','Firm & respectful']].map(([id,n])=>flowBtn(n,'preference','choice-pill',`data-key="tone" data-value="${id}" aria-pressed="${state.tone===id}"`)).join('')}</div><p class="choice-label">Letter framework</p><div class="choice-row">${[['en','English'],['fr','Français']].map(([id,n])=>flowBtn(n,'preference','choice-pill',`data-key="language" data-value="${id}" aria-pressed="${state.language===id}"`)).join('')}</div><p class="flow-hint">Your own words stay exactly as written; they are not translated.</p>${flowBtn(state.includePostal?'Postal code included ✓':'Include my postal code','include-postal','choice-pill',`aria-pressed="${state.includePostal}"`)}<p class="error" id="draft-error" role="status"></p>`,{next:'Build my draft →',action:'generate'});
@@ -165,7 +228,7 @@ render=function(){
  if(flow.view==='postal'||flow.view==='suggest')$('#panel [data-flow$="-run"]')?.toggleAttribute('disabled',flow.view==='postal'?lookupPending:locationPending);
  $('#flow-content')?.scrollTo(0,0);
 };
-function flowChooseProvince(code){if(state.province!==code){cancelLocationSuggestion();clearLookup();invalidate();Object.assign(state,{province:code,city:'',municipality:'',ward:'',provRiding:'',fedRiding:'',schoolBoard:'',locationConfirmed:true});}flowMove('city');}
+function flowChooseProvince(code){if(state.province!==code){cancelLocationSuggestion();clearLookup();invalidate();Object.assign(state,{province:code,city:'',postal:'',includePostal:false,municipality:'',ward:'',provRiding:'',fedRiding:'',schoolBoard:'',locationConfirmed:true});}flowMove('city');}
 function flowChooseDistrict(id){const level=flowDistricts()[flow.district];if(!level)return;state.liveChosen=state.liveChosen.filter(id=>!state.liveReps.some(r=>r.id===id&&r.level===level));const r=state.liveReps.find(r=>r.id===id);const key={municipal:'ward',provincial:'provRiding',federal:'fedRiding'}[level];state[key]=r?.district||'';if(r){const group=lookupGroups(level).find(g=>g.reps.some(x=>x.id===id));state.liveChosen.push(...(group?.reps||[r]).map(x=>x.id));}invalidate();flow.history.push({view:'district',stage:step,page:flow.page,group:flow.group,district:flow.district});flow.district++;flow.page=0;if(flow.district>=flowDistricts().length)flow.view='location-review';render();$('#panel').focus({preventScroll:true});}
 function flowBoardDone(){flowMove(step===2?'recipients':flow.returnView==='location-details'?'location-details':'location-review');}
 function flowRecipientOptions(){modal(`<h2>Recipient options</h2><div class="choice-stack">${tile(state.opposition?'Opposition included ✓':'Include opposition','Relevant oversight offices only','opposition','people')}${state.levels.includes('school')?tile('Choose school authority',esc(state.schoolBoard||'Not selected'),'board','book'):''}${tile('Search the directory','Find another published office','directory-choose','building')}${tile('Add a verified contact','Use its published email and official source','custom-contact','mail')}${tile('Review selected recipients',E.selectedContacts(state).length+' selected','selected','check')}</div><p class="small">Access/privacy and specialist inboxes are only for their listed service. Coverage is broad but incomplete.</p>${state.opposition&&['NT','NU'].includes(state.province)?'<p>The Northwest Territories and Nunavut use consensus government and do not have a party-based Official Opposition.</p>':''}`);}
@@ -228,14 +291,16 @@ $('#dialog').addEventListener('close', () => {
 function flowMenu(){modal(`<h2>CivicPost</h2><div class="choice-stack">${tile('Review current choices','Location, issue and recipients','summary','check')}${tile('Campaigns','Alberta email campaigns','campaigns','mail')}${tile('Import QR / draft','Preview before loading','import','mail')}${tile('Saved drafts',saved.length+' on this device','saved','message')}${tile('Contact directory',R.stats.uniqueEmails.toLocaleString()+' distinct emails','directory','building')}${window.CivicDeveloper?tile('Developer options','Full CivicPost with GPS testing','developer-options','pin'):'<a class="choice-tile" href="https://civicpost.ca/?developer=1">'+icon('pin')+'<span><b>Developer options</b><small>Open the full GPS test page in your browser</small></span><span aria-hidden="true">›</span></a>'}${tile('Help','Watch CivicPost video guides','help','book')}${tile('Coverage & sources','Data, source dates and limitations','coverage','globe')}${tile('Privacy, terms & safety','Policies, data controls and advertising','about','lock')}</div><p class="small">Version 1.10.0 · Independent. Nonpartisan.</p>`);}
 document.addEventListener('click',e=>{
  const t=e.target.closest('button,a');if(!t)return;
- if(t.dataset.issue){simple.pending=null;flow.history.push({view:'issues',stage:1,page:flow.page,group:flow.group});flow.page=0;flow.view=t.dataset.issue==='waste'?'service':'levels';}
+ if(t.dataset.issue){
+  e.preventDefault();e.stopImmediatePropagation();chooseClassic(t.dataset.issue);return;
+ }
  if(t.dataset.editor){flow.view=t.dataset.editor==='guide'?'prompt-0':'edit';}
  if(!t.dataset.flow)return;
  if(lookupPending&&lookupResult)lookupInteracted=true;
  e.preventDefault();e.stopImmediatePropagation();const a=t.dataset.flow,val=t.dataset.value;
  const close=()=>{if($('#dialog').open)$('#dialog').close();};
  if(a.startsWith('cp-')){simpleAction(a.slice(3),val);return;}
- if(a==='next-stage'&&step===0&&simple.active&&simple.pending){simpleContinue();return;}
+ if(a==='next-stage'&&step===0&&simple.pending&&(simple.active||needsProgram(simple.pending))){simpleContinue();return;}
  if(a==='campaigns'){showCampaignList();return;}
  if(a==='campaign-detail'){showCampaign(val);return;}
  if(a==='developer-options'){
@@ -274,7 +339,7 @@ document.addEventListener('click',e=>{
  if(a==='next-stage'){go(Math.min(3,step+1));return;}
  if(a==='pick-service'||a==='service-skip'){state.serviceDetail=a==='pick-service'?val:'';invalidate();flowMove('levels');return;}
  if(a==='toggle-level'){state.levels=state.levels.includes(val)?state.levels.filter(l=>l!==val):[...state.levels,val];invalidate();render();return;}
- if(a==='issue-details'){const issue=D.issues.find(i=>i.id===state.issue);modal(`<h2>Who handles this issue?</h2><p>${esc(issue?.summary)}</p><p>${esc(issue?.hint)}</p><p>Topic group: ${esc(issue?.group)}</p><p>Municipal: roads, parks, transit and local services.<br>Provincial / territorial: education, health and provincial programs.<br>Federal: foreign affairs, citizenship and national policy.</p><p>Some issues involve more than one level. <a href="${D.responsibilities}" target="_blank" rel="noopener noreferrer">How responsibility works ↗</a></p>`);return;}
+ if(a==='issue-details'){const issue=D.issues.find(i=>i.id===state.issue);modal(`<h2>Who handles this issue?</h2><p>${esc(issue?.summary)}</p><p>${esc(issueHint(issue))}</p><p>Topic group: ${esc(issue?.group)}</p><p>Municipal: roads, parks, transit and local services.<br>Provincial / territorial: education, health and provincial programs.<br>Federal: foreign affairs, citizenship and national policy.</p><p>Some issues involve more than one level. <a href="${D.responsibilities}" target="_blank" rel="noopener noreferrer">How responsibility works ↗</a></p>`);return;}
  if(a==='recipient-options'){flowRecipientOptions();return;}
  if(a==='recipient-groups'){const g=flowContactGroups();modal(`<h2>Which offices?</h2><div class="choice-stack">${[['main','Suggested offices'],['school','School contacts'],['additional','Additional offices'],['serviceRoutes','Official service channels'],['finders','Official finders'],['selected','Selected recipients']].map(([id,n])=>tile(n,g[id].length+' available','contact-group','building',`data-value="${id}"`)).join('')}</div>`);return;}
  if(a==='contact-group'){flow.group=val;flow.page=0;close();render();return;}
@@ -298,7 +363,7 @@ document.addEventListener('click',e=>{
  if(a==='draft-tools'){flowDraftTools();return;}
  if(a==='service-links'){const routes=E.recipientGroups(state).serviceRoutes;modal(`<h2>Official service channels</h2><p>Copy your message for a form where offered. Opening a page does not submit it.</p>${routes.map(contactCard).join('')}`);return;}
  if(a==='summary'){modal(`<h2>Your choices so far</h2><div class="choice-stack">${tile('Location',esc([state.city,state.province,state.ward,state.provRiding,state.fedRiding,state.schoolBoard].filter(Boolean).join(' · ')),'change-location','pin')}${tile('Issue',esc(D.issues.find(i=>i.id===state.issue)?.name||'Not chosen'),'change-issue','message')}${tile('Recipients',E.selectedContacts(state).length+' selected','change-recipients','mail')}</div>`);return;}
- if(a==='change-location'){go(0);return;}if(a==='change-issue'){if(simple.active){close();flowMove('simple-issues',{stage:0});}else go(1);return;}
+ if(a==='change-location'){if(!simple.pending&&simple.active&&state.issue)simple.active=false;go(0);return;}if(a==='change-issue'){if(simple.active){close();simple.query='';flowMove('simple-issues',{stage:0});}else go(1);return;}
  if(a==='menu'){flowMenu();return;}if(a==='import'){showImportDraft();return;}if(a==='saved'){showSaved();return;}if(a==='directory'){openDirectory('browse');return;}if(a==='coverage'){coverage();return;}if(a==='about'){about();return;}
  if(['start','province','city','postal','suggest','location-review','location-details','ward','provRiding','fedRiding','board','board-manual','recipients','recipients-done','review','send-options','edit'].includes(a)){
   if(a==='board')flow.returnView=step===2?'recipients':'location-details';
@@ -314,182 +379,415 @@ function fitFlowViewport(){const v=window.visualViewport,h=v?.height||window.inn
 window.visualViewport?.addEventListener('resize',fitFlowViewport);window.addEventListener('resize',fitFlowViewport);fitFlowViewport();
 // Simple view reuses the existing location, lookup, editor and review state.
 // Only the established routing IDs go to the office service.
+// Term lists are local UI data. Never send a program, user search or draft
+// to the office API. It understands the existing issue IDs, levels and service.
 const simple={active:true,pending:null,manual:false,query:'',topic:0};
 const simpleTopics=[
- [
-  "Disability supports",
-  "disability",
+ ['Disability supports','disability',[
+  'Respite care','Disability program eligibility','Support worker availability',
+  'Delays in disability assessments','Disability benefit appeals',
+  'Supports for children with disabilities','Disability income support','Accessibility of local public spaces'
+ ]],
+ ['Health care','health',['Hospital wait times','Finding a family doctor','Surgery delays','Mental health services','Ambulance response times','Home care']],
+ ['Roads and local services','roads',['Snow removal','Potholes','Road repairs','Sidewalk maintenance','Crosswalk safety','Road closures','Provincial or territorial highways']],
+ ['Schools and education','education',['School services','Class sizes','School transportation','Classroom supports','School funding','School closures']],
+ ['Immigration','immigration',['Immigration processing','Citizenship delays','Family sponsorship','Study permits','Work permits','Permanent residence applications']],
+ ['Housing','housing',['Affordable housing','Rental assistance','Supportive housing','Housing wait lists','Tenant protections']],
+ ['Banking and finance','banking',['Access to halal home financing','Bank fees','Banking access','Mortgage rules','Consumer protections']],
+ ['Environment','climate',['Wildlife protection','Air quality','Water pollution','Habitat conservation','Industrial emissions']],
+ ['Taxes and benefits','tax',['Canada Child Benefit','Disability Tax Credit (DTC)','Income tax refunds','Canada Groceries and Essentials Benefit (CGEB)','Tax filing assistance','Provincial or territorial benefits']],
+ ['Public transit','transit',['Bus frequency','Transit fares','Accessible transit','Bus stop safety','Transit routes','Regional transit funding']],
+ ['Waste, water & local services','waste',['Garbage and organics','Recycling','Water and sewer','Waste, water & local services']],
+ ['Parks, recreation & libraries','parks',['Local parks, recreation & libraries','Provincial or territorial parks','National parks']],
+ ['Community safety','safety',['Community safety']],
+ ['Employment & labour','work',['Employment standards','Employment Insurance (EI)','Federally regulated workplaces']],
+ ['Foreign policy & international affairs','foreign',['Foreign policy & international affairs']],
+ ['Indigenous & community governance','indigenous',['Indigenous & community governance']],
+ ['Access to information & privacy','information',['Municipal records','Provincial or territorial records','Federal records','School records','Access to information & privacy']],
+ ['Student & family support','student-support',['Student & family support']],
+ ['Something else','other',['Something else']]
+];
+// Reviewed 2026-12-20. Each entry has its own question, official resource
+// and search aliases. CA topics are available alongside every regional menu.
+const supportPrograms={
+ "AB": [
   [
    "FSCD wait times",
+   "Please publish regional wait times for Family Support for Children with Disabilities and explain what help families can access while they wait.",
+   "https://www.alberta.ca/fscd",
+   "Family Support for Children with Disabilities child services families"
+  ],
+  [
    "AISH payments",
+   "Please explain how AISH payments are calculated and what steps your office will take to prevent interruptions in benefits.",
+   "https://www.alberta.ca/aish",
+   "Assured Income for the Severely Handicapped income benefits"
+  ],
+  [
    "PDD services",
-   "Respite care",
-   "Disability program eligibility",
-   "Support worker availability",
-   "Delays in disability assessments",
-   "Disability benefit appeals"
+   "How long are adults waiting for Persons with Developmental Disabilities services, and how will you improve access to community supports?",
+   "https://www.alberta.ca/persons-with-developmental-disabilities-pdd",
+   "Persons with Developmental Disabilities adult community living"
+  ],
+  [
+   "ADAP benefits and transitions",
+   "Please explain how people moving to the Alberta Disability Assistance Program can keep financial and health supports in place and request a review.",
+   "https://www.alberta.ca/alberta-disability-assistance-program",
+   "Alberta Disability Assistance Program AISH transition employment"
   ]
  ],
- [
-  "Health care",
-  "health",
+ "BC": [
   [
-   "Hospital wait times",
-   "Finding a family doctor",
-   "Surgery delays",
-   "Mental health services",
-   "Ambulance response times",
-   "Home care"
+   "PWD disability assistance",
+   "Please explain how long a Persons with Disabilities designation takes and how you will reduce delays in disability assistance payments.",
+   "https://www2.gov.bc.ca/assets/gov/british-columbians-our-governments/organizational-structure/ministries-organizations/social-development-poverty-reduction/pwd-brochure.pdf",
+   "Persons with Disabilities designation BCEA income payments"
+  ],
+  [
+   "BC Children and Youth Disability Benefit",
+   "How can families access the BC Children and Youth Disability Benefit, and what support is available while they wait for a decision?",
+   "https://www2.gov.bc.ca/assets/gov/health/managing-your-health/children-and-youth-with-support-needs/cysn_benefit_description.pdf",
+   "CYSN children youth support needs disability funding"
+  ],
+  [
+   "Autism funding changes in BC",
+   "Please explain how families can continue therapy as autism funding changes and where they can get help comparing the new supports.",
+   "https://news.gov.bc.ca/releases/2026CFD0002-000136",
+   "Autism Funding Program ASD transition CYSN disability supplement"
+  ],
+  [
+   "Community Living BC (CLBC) services",
+   "Please explain how adults can access Community Living BC services and what help is available while they wait for support.",
+   "https://www.communitylivingbc.ca/who-does-clbc-support/eligible-clbc-support/",
+   "developmental disability adult autism FASD community supports"
   ]
  ],
- [
-  "Roads and city services",
-  "roads",
+ "SK": [
   [
-   "Snow removal",
-   "Potholes",
-   "Road repairs",
-   "Sidewalk maintenance",
-   "Crosswalk safety",
-   "Road closures"
+   "SAID benefits",
+   "Please explain how long Saskatchewan Assured Income for Disability applications take and what help is available before the first payment.",
+   "https://www.saskatchewan.ca/residents/family-and-social-support/people-with-disabilities/income-support-for-people-with-disabilities",
+   "Saskatchewan Assured Income for Disability payments"
+  ],
+  [
+   "Autism funding for children (ASD-IF)",
+   "Please explain how families can apply for or renew Autism Spectrum Disorder Individualized Funding and how you will prevent gaps in therapy.",
+   "https://www.saskatchewan.ca/residents/health/accessing-health-care-services/health-services-for-people-with-disabilities/autism-services",
+   "autism spectrum disorder individualized funding children therapy"
+  ],
+  [
+   "Cognitive Disability Strategy (CDS) support",
+   "How can people with cognitive disabilities and their families access support through the Cognitive Disability Strategy when other services fall short?",
+   "https://www.saskatchewan.ca/Residents/Family-and-Social-Support/People-with-Disabilities/Financial-Help-and-Support-for-People-with-Cognitive-Disabilities",
+   "cognitive disabilities family needs"
   ]
  ],
- [
-  "Schools and education",
-  "education",
+ "MB": [
   [
-   "School services",
-   "Class sizes",
-   "School transportation",
-   "Classroom supports",
-   "School funding",
-   "School closures"
+   "Manitoba Supports for Persons with Disabilities",
+   "How long do decisions on Manitoba Supports for Persons with Disabilities take, and what will you do to prevent gaps in income support?",
+   "https://www.gov.mb.ca/fs/manitobasupports/the-program/how-to-apply.html",
+   "MSPD disability income benefits payments"
+  ],
+  [
+   "Children’s disABILITY Services (CDS)",
+   "How long do families wait for Children’s disABILITY Services, and what respite and other supports can they access while waiting?",
+   "https://www.gov.mb.ca/fs/cds/services.html",
+   "child family respite care"
+  ],
+  [
+   "Community Living disABILITY Services (CLDS)",
+   "Please explain how adults with intellectual disabilities can access Community Living disABILITY Services and how you will address gaps in local support.",
+   "https://www.gov.mb.ca/fs/clds/",
+   "adult intellectual disabilities community supports"
   ]
  ],
- [
-  "Immigration",
-  "immigration",
+ "YT": [
   [
-   "Immigration processing",
-   "Citizenship delays",
-   "Family sponsorship",
-   "Study permits",
-   "Work permits",
-   "Permanent residence applications"
+   "Yukon Supplementary Allowance",
+   "Please explain how people with long-term disabilities can apply for the Yukon Supplementary Allowance and what to do if payments are delayed.",
+   "https://yukon.ca/en/legal-and-social-supports/supports-adults-and-seniors/apply-allowance-supplement-your-social",
+   "YSA social assistance income benefits"
+  ],
+  [
+   "Yukon Children’s Disability Services",
+   "Please explain how families can access Children’s Disability Services funding and what you will do to shorten the wait for support.",
+   "https://yukon.ca/health-and-wellness/care-services/find-services-if-you-have-disability",
+   "children youth family services funding"
+  ],
+  [
+   "Yukon adult disability services",
+   "How can adults with developmental disabilities access supported living and how can their families obtain respite funding in their community?",
+   "https://yukon.ca/health-and-wellness/care-services/find-services-if-you-have-disability",
+   "intellectual disabilities supported living adult respite"
+  ],
+  [
+   "Developmental Diagnostic and Support Clinic",
+   "Please share wait times for autism assessments at the Developmental Diagnostic and Support Clinic and explain what families can access in the meantime.",
+   "https://yukon.ca/health-and-wellness/care-services/find-services-if-you-have-disability",
+   "autism ASD assessment diagnosis children"
   ]
  ],
- [
-  "Housing",
-  "housing",
+ "NT": [
   [
-   "Affordable housing",
-   "Rental assistance",
-   "Supportive housing",
-   "Housing wait lists",
-   "Tenant protections"
+   "NWT disability income assistance (IASPD)",
+   "Please explain how people with disabilities can apply for or renew Income Assistance for Seniors and Persons with Disabilities and how you will prevent payment gaps.",
+   "https://www.ece.gov.nt.ca/en/services/income-security-programs/income-assistance-seniors-and-persons-disabilities",
+   "Income Assistance for Seniors and Persons with Disabilities income support"
+  ],
+  [
+   "NWT speech and language therapy",
+   "How can families in smaller communities access speech and language assessments for children, and how will you reduce waits for therapy?",
+   "https://www.nthssa.ca/en/services/rehabilitation-services/speech-language-pathology",
+   "speech language pathology SLP children therapy rehabilitation"
+  ],
+  [
+   "NWT in-home family support",
+   "Please explain how families caring for children with disabilities can access voluntary in-home support through Community Social Services in their community.",
+   "https://www.nthssa.ca/en/services/community-social-services",
+   "voluntary support services children family assistance"
   ]
  ],
- [
-  "Banking and finance",
-  "banking",
+ "NU": [
   [
-   "Access to halal home financing",
-   "Bank fees",
-   "Banking access",
-   "Mortgage rules",
-   "Consumer protections"
+   "Nunavut Income Assistance and disability",
+   "Please explain how people with disabilities can access the Income Assistance Program in their community and how you will reduce payment delays.",
+   "https://www.gov.nu.ca/en/social-supports/income-assistance-program",
+   "Nunavut Income Assistance Program disability payments benefits"
+  ],
+  [
+   "Nunavut Home and Community Care",
+   "How can families caring for someone with a disability access respite through Home and Community Care, and how will you improve local availability?",
+   "https://www.gov.nu.ca/en/health/home-community-and-continuing-care",
+   "home care respite family caregiver"
+  ],
+  [
+   "Nunavut rehabilitation services for children",
+   "Please explain how families can access speech, occupational and physical therapy for children and how you plan to reduce wait times across communities.",
+   "https://www.gov.nu.ca/en/health/rehabilitation",
+   "speech language pathology children occupational therapy physiotherapy rehabilitation"
   ]
  ],
- [
-  "Environment",
-  "climate",
+ "ON": [
   [
-   "Wildlife protection",
-   "Air quality",
-   "Water pollution",
-   "Habitat conservation",
-   "Industrial emissions"
+   "ODSP income support",
+   "Will you ask Ontario to review how well ODSP payments cover housing and basic needs, and when recipients can expect an update?",
+   "https://www.ontario.ca/page/income-support-odsp",
+   "Ontario Disability Support Program benefits payments POSPH"
+  ],
+  [
+   "Ontario Autism Program (OAP) wait times",
+   "Please ask Ontario to publish regional wait times for autism services and explain what help families can get while they wait.",
+   "https://www.ontario.ca/page/ontario-autism-program",
+   "AccessOAP children therapy clinical services"
+  ],
+  [
+   "Assistance for Children with Severe Disabilities (ACSD)",
+   "Please ask Ontario how families can find out which extra costs qualify for ACSD and how long an application takes.",
+   "https://www.ontario.ca/page/assistance-children-severe-disabilities-program",
+   "child support family costs benefits"
   ]
  ],
- [
-  "Taxes and benefits",
-  "tax",
+ "QC": [
   [
-   "Canada Child Benefit",
-   "Disability Tax Credit",
-   "Income tax refunds",
-   "GST credit",
-   "Tax filing assistance"
+   "Québec Pension Plan (QPP) disability benefits",
+   "Please ask Retraite Québec to publish current processing times for disability pensions and explain how applicants can get help with a delay.",
+   "https://www.retraitequebec.gouv.qc.ca/en/citizens/disability/disability-benefits-quebec-pension-plan",
+   "RRQ rente invalidité régime rentes Québec pension"
+  ],
+  [
+   "Supplement for Handicapped Children",
+   "Please ask Retraite Québec to explain what documents families need for this supplement and how long assessments take.",
+   "https://www.retraitequebec.gouv.qc.ca/en/citizens/children/handicapped-child/supplement-handicapped-children",
+   "SEH supplément pour enfant handicapé family allowance children disabilities"
+  ],
+  [
+   "Family Support Program respite care",
+   "Will you ask Québec to report on access to respite care in our region and explain how families can get help while waiting?",
+   "https://www.quebec.ca/en/health/health-system-and-services/assistive-devices-disabilities-and-handicaps/family-support-program",
+   "soutien aux familles répit autism caregiver support"
   ]
  ],
- [
-  "Public transit",
-  "transit",
+ "NB": [
   [
-   "Bus frequency",
-   "Transit fares",
-   "Accessible transit",
-   "Bus stop safety",
-   "Transit routes"
+   "New Brunswick Disability Support Program (DSP)",
+   "Please ask Social Development how long adults wait for a support plan and what it will do to improve access in our community.",
+   "https://www.gnb.ca/en/topic/family-home-community/persons-with-disabilities/disability-support.html",
+   "adult disability services community participation"
+  ],
+  [
+   "Family Supports for Children with Disabilities",
+   "Please ask Social Development how long families wait for a support plan and how they can access relief care in our region.",
+   "https://www.gnb.ca/en/topic/family-home-community/persons-with-disabilities/supports-children.html",
+   "respite care support workers child services New Brunswick FSCD"
+  ],
+  [
+   "Employment and Support Services Program",
+   "Will you ask Social Development how residents receiving disability supports can access employment services and what local options are available?",
+   "https://www.gnb.ca/en/topic/family-home-community/persons-with-disabilities/employment-support.html",
+   "disability work jobs skills training"
   ]
  ],
- [
-  "Waste, water & local services",
-  "waste",
+ "NL": [
   [
-   "Waste, water & local services"
+   "Newfoundland and Labrador Disability Benefit",
+   "Please ask the province to explain how eligible adults can check whether they are receiving this benefit and where to get help with missed payments.",
+   "https://www.gov.nl.ca/sswb/newfoundland-and-labrador-disability-benefit/",
+   "NLDB adult income payments"
+  ],
+  [
+   "Special Child Welfare Allowance (SCWA)",
+   "Please ask the province to clarify which disability costs the allowance can cover and how long families wait for a decision.",
+   "https://www.gov.nl.ca/hcs/personsdisabilities/fundingprograms-hcs/",
+   "children family financial support services"
+  ],
+  [
+   "Special Assistance Program equipment",
+   "Will you ask the province to publish wait times for wheelchairs and other medical equipment and explain what can be done to reduce delays?",
+   "https://www.gov.nl.ca/hcs/personsdisabilities/fundingprograms-hcs/",
+   "medical supplies mobility aids assistive devices"
   ]
  ],
- [
-  "Parks, recreation & libraries",
-  "parks",
+ "PE": [
   [
-   "Parks, recreation & libraries"
+   "AccessAbility Supports",
+   "Please ask the province how long people wait for an assessment and how caregivers can access respite funding.",
+   "https://www.princeedwardisland.ca/en/information/social-development-and-seniors/accessability-supports",
+   "accessibility disability support caregiver respite"
+  ],
+  [
+   "Assured Income under AccessAbility Supports",
+   "Will you ask the province to review whether Assured Income covers basic living costs for Islanders with disabilities and report its findings?",
+   "https://www.princeedwardisland.ca/en/information/social-development-and-seniors/accessability-supports",
+   "benefit payments rent food disability"
+  ],
+  [
+   "Autism funding for children",
+   "Please ask the province how families can access autism funding and what help is available when they cannot find a trained worker.",
+   "https://www.princeedwardisland.ca/en/information/education-and-early-years/autism-funding",
+   "preschool school age early years autism services"
   ]
  ],
- [
-  "Community safety",
-  "safety",
+ "NS": [
   [
-   "Community safety"
+   "Nova Scotia Disability Support Program (DSP)",
+   "Please ask the province how long people wait for community supports and what steps it is taking to expand local services.",
+   "https://novascotia.ca/coms/disabilities/",
+   "community living disability services"
+  ],
+  [
+   "Direct Family Support for Children (DFSC)",
+   "Please ask the province how families can access respite care through DFSC or Enhanced Family Support for Children and how long approvals take.",
+   "https://novascotia.ca/coms/disabilities/DirectFamilySupport.html",
+   "EFSC enhanced child caregiver respite funding"
+  ],
+  [
+   "Independent Living Support (ILS)",
+   "Will you ask the province how it plans to make support workers available to people approved for help to live independently?",
+   "https://novascotia.ca/Coms/disabilities/IndependentLiving.html",
+   "home care community living disability adults"
   ]
  ],
- [
-  "Employment & labour",
-  "work",
+ "CA": [
   [
-   "Employment & labour"
-  ]
- ],
- [
-  "Foreign policy & international affairs",
-  "foreign",
+   "Canada Disability Benefit for adults",
+   "Please ask the federal government to explain how it will help eligible adults access the Canada Disability Benefit and resolve payment delays.",
+   "https://www.canada.ca/en/services/benefits/disability/canada-disability-benefit.html",
+   "CDB prestation canadienne pour les personnes handicapées PCPH federal income"
+  ],
   [
-   "Foreign policy & international affairs"
-  ]
- ],
- [
-  "Indigenous & community governance",
-  "indigenous",
+   "Disability Tax Credit (DTC)",
+   "Will you ask the Canada Revenue Agency to publish current DTC review times and explain how applicants can get help with delays?",
+   "https://www.canada.ca/en/revenue-agency/services/tax/individuals/segments/tax-credits-deductions-persons-disabilities/disability-tax-credit/about-dtc.html",
+   "T2201 CRA crédit impôt personnes handicapées CIPH"
+  ],
   [
-   "Indigenous & community governance"
-  ]
- ],
- [
-  "Access to information & privacy",
-  "information",
+   "Child Disability Benefit",
+   "Please ask the Canada Revenue Agency to explain how families can check their Child Disability Benefit payments and request corrections.",
+   "https://www.canada.ca/en/revenue-agency/services/child-family-benefits/child-disability-benefit.html",
+   "CDB CRA prestation pour enfants handicapés PEH families"
+  ],
   [
-   "Access to information & privacy"
-  ]
- ],
- [
-  "Student & family support",
-  "student-support",
-  [
-   "Student & family support"
+   "Registered Disability Savings Plan (RDSP)",
+   "Please ask the federal government how it will help families access disability savings grants and bonds and resolve delays in receiving them.",
+   "https://www.canada.ca/en/employment-social-development/programs/disability/savings.html",
+   "grants bonds REEI régime enregistré épargne invalidité"
   ]
  ]
-];
+};
+const issueRoutes={
+ 'Provincial or territorial highways':['provincial'],
+ 'Regional transit funding':['municipal','provincial'],
+ 'Provincial or territorial parks':['provincial'],
+ 'National parks':['federal'],
+ 'Tenant protections':['provincial'],
+ 'Rental assistance':['provincial'],
+ 'Housing wait lists':['municipal','provincial'],
+ 'Canada Child Benefit':['federal'],
+ 'Canada Groceries and Essentials Benefit (CGEB)':['federal'],
+ 'Provincial or territorial benefits':['provincial'],
+ 'Employment Insurance (EI)':['federal'],
+ 'Federally regulated workplaces':['federal'],
+ 'Municipal records':['municipal'],
+ 'Provincial or territorial records':['provincial'],
+ 'Federal records':['federal'],
+ 'School records':['school'],
+ 'Accessibility of local public spaces':['municipal'],
+ 'Something else':['municipal','provincial','federal']
+};
+const issueAliases={
+ 'Canada Child Benefit':'CCB CRA',
+ 'Canada Groceries and Essentials Benefit (CGEB)':'GST credit GST/HST credit HST credit',
+ 'Garbage and organics':'trash waste collection',
+ 'Recycling':'Blue Box',
+ 'Employment standards':'employment labour workplace pay wages'
+};
+const serviceTypes={'Garbage and organics':'garbage','Recycling':'recycling','Water and sewer':'water'};
+function programChoice(region,index){
+ const [title,request,source,aliases]=supportPrograms[region][index];
+ const federal=region==='CA';
+ const id=federal&&['Disability Tax Credit (DTC)','Child Disability Benefit'].includes(title)?'tax':'disability';
+ return {id,title,request,source,aliases,region,levels:[federal?'federal':'provincial']};
+}
+function topicChoice(i,j){
+ const [,id,items]=simpleTopics[i],title=items[j];
+ const benefit=supportPrograms.CA.findIndex(row=>row[0]===title);
+ if(benefit!==-1)return programChoice('CA',benefit);
+ const levels=issueRoutes[title]||(id==='disability'?['provincial']:D.issues.find(x=>x.id===id).levels);
+ const request=id==='disability'?'What services are available in our community for '+title.toLowerCase()+', and how will your office address gaps in access?':
+  id==='waste'?'Please confirm who handles this service in our community and when residents can expect an update.':
+  'What steps can your office take, and when can residents expect an update?';
+ return {id,title,levels,request,service:serviceTypes[title]||'',aliases:issueAliases[title]||''};
+}
+function localRegion(){return locationValid()&&supportPrograms[state.province]?state.province:'';}
+function regionName(code){return code==='CA'?'Federal':D.provinces.find(p=>p.code===code)?.name||'';}
+function needsProgram(x){
+ return !!(x&&(x.pickRegion||x.region&&x.region!=='CA'&&x.region!==localRegion()));
+}
+function programTiles(code,query='',included){
+ return supportPrograms[code].map((row,j)=>{
+  const x=programChoice(code,j);
+  if(query&&!E.norm(['disability supports',x.title,x.aliases,regionName(code)].join(' ')).includes(query))return '';
+  included?.add(x.title);
+  return simpleTile(x.title,'program',code+'-'+j,query?regionName(code):'');
+ }).join('');
+}
+function programLocation(){
+ return simpleTile('Find programs in my province or territory','program-location','','Confirm your community to see local options.','pin');
+}
+function supportScreen(){
+ const code=localRegion(),specific=code?programTiles(code):programLocation();
+ const general=simpleTopics[0][2].map((title,j)=>simpleTile(title,'pick','0-'+j));
+ const intro=code?'Programs for '+regionName(code):'Choose a general concern or find a program near you.';
+ const change=code?flowBtn('Change location','cp-program-location','text-button'):'';
+ const keep=simple.pending?.general;
+ const quick=keep?simpleTile('Continue with '+keep.title.toLowerCase(),'pick',keep.key,'General concern'):'';
+ const other=!simple.active?simpleTile('General disability and accessibility','classic-general','','Choose the levels of government yourself.'):'';
+ return flowShell('Disability supports',esc(intro),
+  '<div class="choice-stack cp-list cp-support">'+quick+specific+change+
+  '<h3>Federal benefits and savings</h3>'+programTiles('CA')+
+  '<h3>General concerns</h3>'+other+simpleList(general,4,'issues')+'</div>');
+}
 const simpleSwitch=document.createElement('button');
 simpleSwitch.className='quiet';simpleSwitch.id='view-switch';
 $('.header-actions').prepend(simpleSwitch);
@@ -513,9 +811,21 @@ function simpleResults(input){
  for(const [name,key,aliases] of [['Combat hate','hate','racism reporting discrimination islamophobia antisemitism bias'],['Halt tax increases','tax','property income taxes municipal provincial federal']]){
   if(!q||E.norm(name+' '+aliases).includes(q))found.push(simpleTile(name,key,''));
  }
+ const region=localRegion();
+ const included=new Set();
+ if(q){
+  const local=region?programTiles(region,q):'';
+  if(local)found.push(local);
+  else if(!region&&Object.keys(supportPrograms).some(code=>code!=='CA'&&programTiles(code,q)))found.push(programLocation());
+  found.push(programTiles('CA',q,included));
+ }
  simpleTopics.forEach(([title,id,items],i)=>{
   if(!q)categories.push(simpleTile(title,'group',i));
-  else items.forEach((item,j)=>{if(E.norm(title+' '+item).includes(q))found.push(simpleTile(item,'pick',i+'-'+j,title));});
+  else items.forEach((item,j)=>{
+   const choice=topicChoice(i,j);
+   if(included.has(item))return;
+   if(E.norm([title,item,choice.aliases].join(' ')).includes(q))found.push(simpleTile(item,'pick',i+'-'+j,title));
+  });
  });
  return found.join('')+simpleList(categories,5,'categories')||'<p>No matching issue. Try a shorter search.</p>';
 }
@@ -523,12 +833,13 @@ function simpleScreen(v){
  const stack=body=>'<div class="choice-stack cp-list">'+body+'</div>';
  if(v==='simple-home')return flowShell('Make your voice heard.','Choose an issue. CivicPost finds your Canadian representatives and drafts an email you can edit and send from your own inbox.',
  stack('<div class="cp-scene"><svg viewBox="0 0 340 114" fill="#b3d7c9"><circle cx="248" cy="42" r="34" fill="#ffda92"/><path d="M0 97Q65 43 137 80T340 73V111H0" fill="#d6eae2"/><path d="M45 108V75h31V51h32v56M235 109V63h22V47h23v61"/><g stroke="#175849" stroke-width="2" stroke-linejoin="round"><path fill="#fffdf4" d="M115 107V62h110v45M107 62l63-29 63 29zM170 33V7"/><g stroke="none" fill="#c22337"><path d="M171 7h28v14h-28z"/><path fill="white" d="M178 7h14v14h-14z"/><path transform="translate(179 8) scale(.375)" d="M16 1l-3 6-3-2 1 10-5-5-1 3-5-1 2 6-2 1 9 6-1 3 7-1v5h2v-5l7 1-1-3 9-6-2-1 2-6-5 1-1-3-5 5 1-10-3 2z"/></g><path d="M110 69h120m-110 31h100M104 107h132M129 69v31m15-31v31m52-31v31m15-31v31M161 100V79a9 9 0 0 1 18 0v21"/><circle cx="170" cy="51" r="4" fill="#ffda92"/><path d="M26 108h289M54 41l6 4 6-4m12-14 5 3 5-3" fill="none"/></g><path fill="#438573" d="M6 107q0-28 22-18 7-41 26 0 29-7 32 18M251 107q1-27 19-19 22-55 38 0 21-4 28 19"/></svg></div>'+simpleTile('Raise an issue','issues','','Find your representatives or get help reporting hate.')+
- simpleTile('Join a campaign','campaigns','','Start with a ready-to-edit email.','mail')+
- flowBtn('Quick email · Shorter FSCD wait times →','cp-quick','secondary cp-quick')+
+ simpleTile('Join a campaign','campaigns','','Alberta campaigns · Ready-to-edit emails','mail')+
+ (localRegion()==='AB'?flowBtn('Quick email · Shorter FSCD wait times →','cp-quick','secondary cp-quick'):'')+
  '<p class="flow-hint">Free · No account · No ads · Independent of government</p>'),
  {back:false,footer:'<button class="text-button" data-legal="home">Privacy, terms &amp; safety</button>'});
- if(v==='simple-issues')return flowShell('What’s the issue?','',`<input type="search" id="cp-query" aria-label="Search issues" placeholder="Search issues, e.g. FSCD" value="${esc(simple.query)}"><div class="choice-stack cp-list" id="cp-results">${simpleResults(simple.query)}</div>`);
+ if(v==='simple-issues')return flowShell('What’s the issue?','',`<input type="search" id="cp-query" aria-label="Search issues" placeholder="Search issues or programs" value="${esc(simple.query)}"><div class="choice-stack cp-list" id="cp-results">${simpleResults(simple.query)}</div>`);
  if(v==='simple-group'){
+  if(simple.topic===0)return supportScreen();
   const [name,id,items]=simpleTopics[simple.topic];
   return flowShell(esc(name),'Choose the closest match.',stack(simpleList(items.map((s,j)=>simpleTile(s,'pick',simple.topic+'-'+j)),4,'issues')));
  }
@@ -626,24 +937,63 @@ async function policeFind(action,val){
 }
 
 function simpleBegin(id,title,levels,request){
- const issue=D.issues.find(x=>x.id===id);
- if(!issue)return toast('This topic is unavailable.');
- simple.pending={id,title,levels:levels||issue.levels,request:request||'What steps can your office take, and when can residents expect an update?'};
+ chooseTopic({id,title,levels,request});
+}
+function chooseTopic(x){
+ simple.pending=x;
  if(locationValid()&&!flowMunicipalityPending())simpleContinue();
  else flowMove('start',{stage:0});
+}
+function chooseSupportLocation(general){
+ simple.pending={pickRegion:true,title:'Disability supports',general};
+ flowMove('start',{stage:0});
+}
+function openSupport(){
+ simple.topic=0;
+ flowMove(simple.active?'simple-group':'support',{stage:simple.active?0:1});
+}
+function draftChanged(id){
+ return state.draftContext&&state.draftContext!==[state.province,state.city,state.municipality||'',state.ward,id].join('|');
+}
+function resetIssue(){
+ invalidate();
+ Object.assign(state,{topic:'',request:'',concern:'',impact:'',body:'',subject:'',serviceDetail:'',draftContext:''});
+}
+function confirmReplacement(x,classic=false){
+ const changed=state.topic!==x.title||state.issue!==x.id||draftChanged(x.id);
+ if(!changed||!(state.body||state.subject||state.concern||state.impact))return false;
+ modal('<h2>Start a new message?</h2><p>Changing the location or issue will replace the current draft. Close to keep it.</p>'+
+  flowBtn('Start new message',classic?'cp-classic-replace':'cp-replace','',classic?'data-value="'+esc(x.id)+'"':''));
+ return true;
+}
+function chooseClassic(id,replace=false){
+ if(id==='disability'&&flow.view!=='support')return openSupport();
+ const issue=D.issues.find(i=>i.id===id);
+ if(!issue)return;
+ if(!replace&&confirmReplacement({id,title:''},true))return;
+ if(state.issue!==id||state.topic||draftChanged(id))resetIssue();
+ invalidate();simple.pending=null;
+ state.issue=id;state.serviceDetail='';state.levels=[...issue.levels];
+ flowMove(id==='waste'?'service':'levels',{stage:1});
 }
 function simpleContinue(replaceDraft=false){
  const x=simple.pending;
  if(!x||!locationValid())return;
  if(flowMunicipalityPending()&&flow.municipalitySkipped!==flowMunicipalityKey())return flowMove('municipality');
- if((state.body||state.subject||state.concern)&&state.topic!==x.title&&!replaceDraft){
-  modal('<h2>Start a new message?</h2><p>Unsaved edits to your current draft will be lost. Close to keep it.</p>'+flowBtn('Start new message','cp-replace',''));
-  return;
+ if(needsProgram(x)){
+  if(!x.pickRegion)simple.pending={pickRegion:true,title:'Disability supports'};
+  persistLocation();return openSupport();
  }
- if(state.topic!==x.title||state.issue!==x.id){
-  invalidate();Object.assign(state,{issue:x.id,levels:[...x.levels],topic:x.title,request:x.request,concern:'',impact:'',body:'',subject:'',serviceDetail:'',draftContext:''});
+ if(!replaceDraft&&confirmReplacement(x))return;
+ if(state.topic!==x.title||state.issue!==x.id||draftChanged(x.id)){
+  resetIssue();
+  Object.assign(state,{issue:x.id,topic:x.title,request:x.request,serviceDetail:x.service||''});
  }
- simple.manual=false;persistLocation();go(2);
+ if(state.levels.join()!==x.levels.join())invalidate();
+ state.levels=[...x.levels];
+ simple.manual=false;persistLocation();
+ if(simple.active)go(2);
+ else flowMove('levels',{stage:1});
 }
 function simpleContacts(groups){
  const count=E.selectedContacts(state).length;
@@ -657,6 +1007,7 @@ function simpleContacts(groups){
   const member=D.provinces.find(p=>p.code===state.province)?.title||'provincial representative';
   html='<h3>Your local representatives</h3>';
   for(const [level,title,field] of [['municipal','Local councillor','ward'],['provincial','Your '+member,'provRiding'],['federal','Your MP','fedRiding']]){
+   if(!state.levels.includes(level))continue;
    const matching=all.filter(c=>c.level===level&&!c.officeStaff&&!c.manualOnly&&
     (level==='municipal'?(/councill?or|alderman|conseill/i.test(c.role)&&(c.atLarge||state.ward&&E.norm(c.district)===E.norm(state.ward))):c.scope==='riding'||c.kind==='live'&&c.district));
    html+=matching.length?matching.map(row).join(''):simpleTile(title,'district',field,'Check your district or use the office directory.','pin');
@@ -664,7 +1015,8 @@ function simpleContacts(groups){
   html+='<h3>Other relevant offices</h3>';
  }
  const pool=all.filter(c=>!used.has(c.id));
- const primary=pool.filter((c,i)=>i<4||state.selected.includes(c.id));
+ const eligible=pool.filter(c=>relevantOffice(c,state,simple.pending));
+ const primary=eligible.filter((c,i)=>i<4||state.selected.includes(c.id));
  html+=primary.map(row).join('');
  if(simple.manual){
   const rest=pool.filter(c=>!used.has(c.id));
@@ -673,27 +1025,42 @@ function simpleContacts(groups){
    return rows.length?'<details class="cp-more"><summary>'+esc(label)+' ('+rows.length+')</summary>'+rows.map(row).join('')+'</details>':'';
   }).join('')+flowBtn('Search the directory','directory-choose','secondary');
  }
- if(!all.length)html+='<p>No matching email loaded yet. Check your districts or use the directory and official finders.</p>';
+ const finders=officeFinders(groups);
+ if(!all.some(c=>relevantOffice(c,state,simple.pending))){
+  html+='<p>No matching email yet. Check your district or use an official directory.</p>'+finders;
+ }else if(finders)html+='<details class="cp-more"><summary>Official directories</summary>'+finders+'</details>';
+ html=supportLink()+html;
  if(!simple.manual)html+=flowBtn('Choose my own recipients','cp-manual','secondary');
  html+=flowBtn('Office details, To / Cc and all options','cp-details','text-button')+flowBtn('Change location','cp-location','text-button');
  if(groups.serviceRoutes.length)html+=flowBtn('Official service channels','service-links','text-button');
- return flowShell(simple.manual?'Choose recipients':'Suggested recipients',esc(state.city)+' · '+esc(state.topic||state.issue)+' · Check who should receive the email.',
+ return flowShell(simple.manual?'Choose recipients':'Suggested recipients',esc(state.city)+', '+esc(state.province)+' · '+esc(state.topic||state.issue)+' · Check who should receive the email.',
  '<div class="choice-stack cp-list">'+html+'</div>',{next:count?'Create email ('+count+') →':'Write without recipients →',action:'cp-draft'});
 }
 function simpleAction(a,val){
  if(a.startsWith('find-'))return policeFind(a.slice(5),val);
  if(a==='replace'){$('#dialog').close();simpleContinue(true);return;}
- if(a==='quick'){showCampaign('ab-fscd');return;}
+ if(a==='quick'&&localRegion()==='AB'){showCampaign('ab-fscd');return;}
+ if(a==='classic-replace'){$('#dialog').close();return chooseClassic(val,true);}
+ if(a==='classic-general')return chooseClassic('disability');
+ if(a==='program-location')return chooseSupportLocation();
+ if(a==='program'){
+  const [region,j]=val.split('-');
+  if(region!=='CA'&&region!==localRegion())return openSupport();
+  return chooseTopic(programChoice(region,+j));
+ }
  if(a==='gps'){window.CivicDeveloper.locate();return;}
  if(a==='issues'){simple.query='';flowMove('simple-issues');}
  if(a==='campaigns')showCampaignList();
  if(a==='group'){
-  simple.topic=Number(val);const [,id,items]=simpleTopics[simple.topic];
-  if(items.length===1)simpleBegin(id,items[0]);else flowMove('simple-group');
+  simple.topic=Number(val);
+  if(simple.topic===0){simple.pending=null;return openSupport();}
+  if(simpleTopics[simple.topic][2].length===1)return chooseTopic(topicChoice(simple.topic,0));
+  return flowMove('simple-group');
  }
  if(a==='pick'){
-  const [i,j]=val.split('-').map(Number),[,id,items]=simpleTopics[i];
-  simpleBegin(id,items[j]);
+  const [i,j]=val.split('-').map(Number),x=topicChoice(i,j);
+  if(x.id==='disability'&&!x.region&&!localRegion())return chooseSupportLocation({key:val,title:x.title});
+  return chooseTopic(x);
  }
  if(['tax','hate','report'].includes(a))flowMove('simple-'+a);
  if(a==='tax-level'){
@@ -702,13 +1069,13 @@ function simpleAction(a,val){
  }
  if(a==='prevent')simpleBegin('safety','Combat hate',['municipal','provincial','federal'],'Please work with community groups to prevent hate, improve reporting options and support people affected. What specific action will you take, and how will you report progress?');
  if(a==='manual'){
-  simple.manual=true;
-  state.levels=[...new Set([...state.levels,'municipal','provincial','federal'])];render();
+  simple.manual=true;render();
  }
  if(a==='district'){flow.returnView='location-review';flowMove(val,{stage:0});}
  if(a==='location')flowMove('start',{stage:0});
  if(a==='details'){simple.active=false;flow.group='main';flowMove('recipients',{stage:2});}
  if(a==='draft'){
+  if(needsProgram(simple.pending)||draftChanged(state.issue))return simpleContinue();
   if(!state.body&&!state.subject){
    Object.assign(state,E.draft(state));state.draftContext=[state.province,state.city,state.municipality||'',state.ward,state.issue].join('|');
   }
